@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QDragEnterEvent, QDropEvent, QMouseEvent, QPaintEvent, QFontMetrics, QWheelEvent, QKeyEvent
 )
 
+from libs.i18n import tr
 from webtoon_common import (
     PageInfo, CropRect, PageCache, _collect_image_paths,
     PAGE_CACHE_SIZE, PRELOAD_MARGIN,
@@ -70,7 +71,7 @@ class CanvasWidget(QWidget):
         self.page_cache = PageCache(PAGE_CACHE_SIZE)
         self.pending_loads: set = set()
 
-        self.current_group = "Mặc định"
+        self.current_group = tr("default_group_name")
         self.get_groups = None  # Will be set by main window
 
         # Overlay gợi ý phím tắt nhóm: [phím] nhóm, nhóm ...
@@ -349,9 +350,6 @@ class CanvasWidget(QWidget):
         delta = e.angleDelta().y()
         if e.modifiers() & Qt.ControlModifier:
             # zoom around cursor
-            # A fixed 10% decrement feels abrupt near minimum zoom and can
-            # make the whole strip appear to jump while zooming out. Use a
-            # symmetric exponential step so in/out remain reversible.
             factor = 1.1 if delta > 0 else (1.0 / 1.1)
             new_scale = max(0.05, min(5.0, self.scale * factor))
             mouse_pos = e.position().toPoint()
@@ -361,8 +359,6 @@ class CanvasWidget(QWidget):
             self.scroll_y = img_y - mouse_pos.y() / self.scale
             content_w = self.total_width * self.scale
             centered_offset = max(0, int((self.width() - content_w) // 2))
-            # Keep the cursor's image point fixed when the content is wider
-            # than the viewport. When it fits, center it consistently.
             self.offset_x = (
                 mouse_pos.x() - img_x * self.scale
                 if content_w > self.width()
@@ -402,13 +398,13 @@ class CanvasWidget(QWidget):
                 self.resize_corner = self._corner_at(self._rect_to_canvas(cr.rect), canvas_pt)
                 self.resizing_rect_idx = clicked_idx
                 self.resize_anchor = QPoint(cr.rect.topLeft())
-                self.status_msg.emit(f"Đang đổi kích thước vùng #{cr.index}")
+                self.status_msg.emit(tr("status_resizing_region", index=cr.index))
                 self.setCursor(Qt.SizeFDiagCursor if self.resize_corner in ("tl", "br") else Qt.SizeBDiagCursor)
             elif self.selected_rect_idx >= 0 and self.selected_rect_idx < len(self.crop_rects) and self.crop_rects[self.selected_rect_idx].contains(img_pt):
                 clicked_idx = self.selected_rect_idx
                 self.selected_rect_idx = clicked_idx
                 cr = self.crop_rects[clicked_idx]
-                self.status_msg.emit(f"Đã chọn vùng #{cr.index} (Nhóm: {cr.group}) - Chuột phải để đổi nhóm/xóa")
+                self.status_msg.emit(tr("status_selected_region", index=cr.index, group=cr.group))
             else:
                 for i, cr in enumerate(self.crop_rects):
                     if cr.contains(img_pt):
@@ -417,7 +413,7 @@ class CanvasWidget(QWidget):
                 if clicked_idx >= 0:
                     self.selected_rect_idx = clicked_idx
                     cr = self.crop_rects[clicked_idx]
-                    self.status_msg.emit(f"Đã chọn vùng #{cr.index} (Nhóm: {cr.group}) - Chuột phải để đổi nhóm/xóa")
+                    self.status_msg.emit(tr("status_selected_region", index=cr.index, group=cr.group))
                 else:
                     self.selected_rect_idx = -1
                     self.drawing = True
@@ -470,7 +466,7 @@ class CanvasWidget(QWidget):
                     self.setCursor(Qt.PointingHandCursor)
                 if self.hover_rect_idx != self.selected_rect_idx:
                     cr = self.crop_rects[self.hover_rect_idx]
-                    self.status_msg.emit(f"Click để chọn vùng #{cr.index} (Nhóm: {cr.group})")
+                    self.status_msg.emit(tr("status_click_to_select_region", index=cr.index, group=cr.group))
             else:
                 self.setCursor(Qt.CrossCursor)
 
@@ -494,7 +490,7 @@ class CanvasWidget(QWidget):
                 cr = CropRect(rect, self._next_index(), self.current_group)
                 self.crop_rects.append(cr)
                 self.selected_rect_idx = len(self.crop_rects) - 1
-                self.status_msg.emit(f"Đã thêm vùng #{cr.index} vào nhóm '{cr.group}'. Tổng: {len(self.crop_rects)} vùng.")
+                self.status_msg.emit(tr("status_added_region", index=cr.index, group=cr.group, total=len(self.crop_rects)))
 
             self.draw_start = None
             self.draw_current = None
@@ -537,18 +533,18 @@ class CanvasWidget(QWidget):
             if cr.contains(img_pt):
                 menu = QMenu(self)
 
-                del_action = menu.addAction("Xóa vùng này")
+                del_action = menu.addAction(tr("menu_delete_region"))
                 del_action.triggered.connect(lambda: self._delete_rect(i))
 
                 if self.get_groups:
                     groups = self.get_groups()
                     if groups:
-                        group_menu = menu.addMenu("Chuyển sang nhóm")
+                        group_menu = menu.addMenu(tr("menu_move_to_group"))
                         for g in groups:
                             action = group_menu.addAction(g)
                             action.triggered.connect(lambda checked, idx=i, grp=g: self._change_rect_group(idx, grp))
 
-                pick_action = menu.addAction(f"🎯 Chọn nhanh vùng này (dùng nhóm '{cr.group}' làm nhóm hiện tại)")
+                pick_action = menu.addAction(tr("menu_quick_pick_group", group=cr.group))
                 pick_action.triggered.connect(lambda checked, grp=cr.group: self._pick_group_as_current(grp))
 
                 menu.exec(e.globalPos())
@@ -560,13 +556,13 @@ class CanvasWidget(QWidget):
         không cần nhớ/bấm phím tắt hay mở panel nhóm bên trái."""
         self.current_group = group
         self.group_picked.emit(group)
-        self.status_msg.emit(f"🎯 Đã chọn nhanh nhóm '{group}' làm nhóm hiện tại.")
+        self.status_msg.emit(tr("status_quick_picked_group", group=group))
 
     def _delete_rect(self, idx):
         self.crop_rects.pop(idx)
         self._renumber()
         self.selected_rect_idx = -1
-        self.status_msg.emit(f"Đã xóa vùng. Còn {len(self.crop_rects)} vùng.")
+        self.status_msg.emit(tr("status_deleted_region", total=len(self.crop_rects)))
         self.update()
         self.rect_changed.emit()
 
@@ -581,7 +577,7 @@ class CanvasWidget(QWidget):
 
     def _change_rect_group(self, idx, new_group):
         self.crop_rects[idx].group = new_group
-        self.status_msg.emit(f"Đã chuyển vùng #{self.crop_rects[idx].index} sang nhóm '{new_group}'.")
+        self.status_msg.emit(tr("status_moved_region_group", index=self.crop_rects[idx].index, group=new_group))
         self.update()
         self.rect_changed.emit()
 
@@ -620,15 +616,13 @@ class CanvasWidget(QWidget):
         if not self.pages:
             p.setPen(QColor(self.theme_colors["border"]))
             p.setFont(QFont("monospace", 12))
-            p.drawText(self.rect(), Qt.AlignCenter, "Kéo thả ảnh (hoặc cả thư mục) vào đây\nhoặc dùng bảng bên trái")
+            p.drawText(self.rect(), Qt.AlignCenter, tr("canvas_empty_drag_hint"))
             return
 
         (lo, hi), (plo, phi) = self._visible_page_range()
         self._request_visible_pages(plo, phi)
 
         content_w = int(self.total_width * self.scale)
-        # Keep horizontal centering in sync with zoom and resize. Avoid
-        # changing the view transform as a side effect of painting.
         self.offset_x = max(0, (self.width() - content_w) // 2)
 
         for i in range(lo, hi):
@@ -648,7 +642,7 @@ class CanvasWidget(QWidget):
                 p.fillRect(dst, QColor(self.theme_colors["surface"]))
                 p.setPen(QColor(self.theme_colors["border"]))
                 p.setFont(QFont("monospace", 10))
-                p.drawText(dst, Qt.AlignCenter, f"Đang tải… ({i + 1}/{len(self.pages)})")
+                p.drawText(dst, Qt.AlignCenter, tr("canvas_loading_page", current=i + 1, total=len(self.pages)))
 
         # crop rects
         for i, cr in enumerate(self.crop_rects):
@@ -705,7 +699,7 @@ class CanvasWidget(QWidget):
         p.setFont(QFont("monospace", 9))
         cur_page = bisect.bisect_right(self._y_offsets, self.scroll_y)
         cur_page = max(1, min(cur_page, len(self.pages)))
-        p.drawText(8, self.height() - 8, f"Trang ~{cur_page}/{len(self.pages)}  |  zoom {self.scale * 100:.0f}%")
+        p.drawText(8, self.height() - 8, tr("canvas_page_indicator", current=cur_page, total=len(self.pages), zoom=self.scale * 100))
 
         self._paint_shortcut_overlay(p)
 
@@ -922,9 +916,7 @@ class CanvasWidget(QWidget):
                 local_y = img_pt.y() - win_top_clamped
 
                 if not self._pixel_active(image, local_x, local_y, threshold):
-                    self.status_msg.emit(
-                        "Điểm double-click nằm trên vùng trống — không có nội dung để tự động tạo vùng."
-                    )
+                    self.status_msg.emit(tr("status_auto_region_empty_click"))
                     return
 
                 top, left, bottom, right = self._grow_box(image, local_x, local_y, threshold)
@@ -939,21 +931,27 @@ class CanvasWidget(QWidget):
                 break
 
             if result_rect is None:
-                self.status_msg.emit("Không thể tự động xác định vùng tại điểm này.")
+                self.status_msg.emit(tr("status_auto_region_failed"))
                 return
 
             img_bounds = QRect(0, 0, self.total_width, self.total_height)
             result_rect = result_rect.intersected(img_bounds)
             if result_rect.width() < AUTO_REGION_MIN_SIZE or result_rect.height() < AUTO_REGION_MIN_SIZE:
-                self.status_msg.emit("Vùng phát hiện quá nhỏ — vui lòng vẽ tay vùng này.")
+                self.status_msg.emit(tr("status_auto_region_too_small"))
                 return
 
             cr = CropRect(result_rect, self._next_index(), self.current_group)
             self.crop_rects.append(cr)
             self.selected_rect_idx = len(self.crop_rects) - 1
             self.status_msg.emit(
-                f"Đã tự động tạo vùng #{cr.index} ({result_rect.width()}×{result_rect.height()}px) "
-                f"vào nhóm '{cr.group}'. Tổng: {len(self.crop_rects)} vùng."
+                tr(
+                    "status_auto_region_success",
+                    index=cr.index,
+                    width=result_rect.width(),
+                    height=result_rect.height(),
+                    group=cr.group,
+                    total=len(self.crop_rects),
+                )
             )
             self.update()
             self.rect_changed.emit()

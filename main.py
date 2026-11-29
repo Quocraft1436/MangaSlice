@@ -1,57 +1,105 @@
-import sys
-import os
 import bisect
+import json
+import os
+import sys
+from collections import OrderedDict, defaultdict
 from pathlib import Path
-from collections import defaultdict, OrderedDict
-from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QListWidget,
-    QListWidgetItem, QFileDialog, QMessageBox, QStatusBar,
-    QSizePolicy, QToolBar, QAbstractItemView, QInputDialog, QMenu, QMenuBar,
-    QProgressBar, QScrollBar,QFileDialog, QSplitter, QToolButton, QWidgetAction,
-    QLineEdit
-)
+
 from PySide6.QtCore import (
-    Qt, QRect, QPoint, QSize, Signal, QObject, QRunnable, QThreadPool, QTimer, QTime
+    QObject,
+    QPoint,
+    QRect,
+    QRunnable,
+    QSize,
+    Qt,
+    QThreadPool,
+    QTime,
+    QTimer,
+    Signal,
 )
 from PySide6.QtGui import (
-    QPainter, QPen, QColor, QFont, QPixmap, QImage, QImageReader,
-    QDragEnterEvent, QDropEvent, QMouseEvent, QPaintEvent,
-    QFontMetrics, QWheelEvent, QAction
+    QAction,
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QFont,
+    QFontMetrics,
+    QImage,
+    QImageReader,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+    QWheelEvent,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QFileDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMenu,
+    QMenuBar,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollBar,
+    QSizePolicy,
+    QSplitter,
+    QStatusBar,
+    QToolBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+    QWidgetAction,
 )
 
-
+from GroupPreviewPanel import GroupPreviewPanel
 
 PROJECT_VERSION = 1
-PROJECT_EXT = ".wtcp"      # Webtoon Crop Project
+PROJECT_EXT = ".wtcp"  # Webtoon Crop Project
 PROJECT_FILTER = "Webtoon Crop Project (*.wtcp)"
 
-import json
-from pathlib import Path
-from style import MAIN_WINDOW_STYLE, CANVAS_WIDGET_STYLE
+import libs.i18n as i18n
+from libs.i18n import tr
+from style import CANVAS_WIDGET_STYLE, MAIN_WINDOW_STYLE
 
 try:
     from shortcut_choose import ShortcutChooserDialog
 except Exception:
-    raise(Exception)
-    pass
+    raise (Exception)
 
-from settings import SettingsDialog, load_settings, save_settings
+from CanvasWidget import CanvasWidget
+from PageListWidget import PageListWidget
+from settings import SettingsDialog, _read_theme, load_settings, save_settings
 
 # ── Các thành phần dùng chung + 2 module đã tách riêng ──────────────────────
 from webtoon_common import (
-    PageInfo, CropRect, WorkerSignals, SizeProbeTask, ThumbTask, PageLoadTask,
-    PageCache, _collect_image_paths,
-    THUMB_WIDTH, PAGE_CACHE_SIZE, PRELOAD_MARGIN, LAYOUT_REFRESH_EVERY,
+    LAYOUT_REFRESH_EVERY,
+    PAGE_CACHE_SIZE,
+    PRELOAD_MARGIN,
+    THUMB_WIDTH,
+    CropRect,
+    PageCache,
+    PageInfo,
+    PageLoadTask,
+    SizeProbeTask,
+    ThumbTask,
+    WorkerSignals,
+    _collect_image_paths,
     key_event_to_combo_string,
 )
-from PageListWidget import PageListWidget
-from CanvasWidget import CanvasWidget
 
 
-#─────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Main window
-#─────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 class WebtoonCropper(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -59,14 +107,15 @@ class WebtoonCropper(QMainWindow):
         self.setMinimumSize(950, 700)
         self.resize(1200, 800)
 
-        self.groups = ["Mặc định"]
-        self.current_group = "Mặc định"
+        self.groups = [tr("default_group_name")]
+        self.current_group = tr("default_group_name")
 
         self.group_shortcuts = {}
         self.shortcut_cycle = defaultdict(int)
 
         self.overlay_settings = load_settings()
         self.language = self.overlay_settings.get("language", "vi")
+        i18n.set_language(self.language)
         self.theme_name = self.overlay_settings.get("theme", "dark")
 
         # ── Tự động lưu dự án ────────────────────────────────────────────
@@ -85,12 +134,16 @@ class WebtoonCropper(QMainWindow):
         self._probe_remaining = 0
 
         # ── Project Session state ────────────────────────────────────────
-        self.session_path: "str | None" = None      # đường dẫn file .wtcp hiện tại
-        self._pending_session: "dict | None" = None  # dữ liệu chờ áp dụng sau khi probe xong
-        self._session_loading = False                # đang trong quá trình load session?
-        self._session_error_infos: list = []          # PageInfo bị lỗi/thiếu khi load session
-        self._session_path_folders: list = []         # các thư mục ảnh gốc đã lưu trong .wtcp (fallback khi thiếu ảnh)
-        self._session_folder_lookup: "dict | None" = None  # cache basename -> full path, dò trong _session_path_folders
+        self.session_path: "str | None" = None  # đường dẫn file .wtcp hiện tại
+        self._pending_session: "dict | None" = (
+            None  # dữ liệu chờ áp dụng sau khi probe xong
+        )
+        self._session_loading = False  # đang trong quá trình load session?
+        self._session_error_infos: list = []  # PageInfo bị lỗi/thiếu khi load session
+        self._session_path_folders: list = []  # các thư mục ảnh gốc đã lưu trong .wtcp (fallback khi thiếu ảnh)
+        self._session_folder_lookup: "dict | None" = (
+            None  # cache basename -> full path, dò trong _session_path_folders
+        )
 
         self._setup_style()
         self._build_ui()
@@ -101,13 +154,30 @@ class WebtoonCropper(QMainWindow):
         self.canvas.request_page.connect(self._on_request_page)
 
     def _setup_style(self):
-        theme_path = Path(__file__).resolve().parent / "themes" / f"{self.theme_name}.json"
+        theme_path = (
+            Path(__file__).resolve().parent / "themes" / f"{self.theme_name}.json"
+        )
         try:
             theme = json.loads(theme_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            theme = json.loads((Path(__file__).resolve().parent / "themes" / "dark.json").read_text(encoding="utf-8"))
-        bg, panel, surface, border, fg, accent, muted = (theme[k] for k in ("bg", "panel", "surface", "border", "fg", "accent", "muted"))
-        self._colors = dict(bg=bg, panel=panel, surface=surface, border=border, fg=fg, accent=accent, muted=muted)
+            theme = json.loads(
+                (Path(__file__).resolve().parent / "themes" / "dark.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+        bg, panel, surface, border, fg, accent, muted = (
+            theme[k]
+            for k in ("bg", "panel", "surface", "border", "fg", "accent", "muted")
+        )
+        self._colors = dict(
+            bg=bg,
+            panel=panel,
+            surface=surface,
+            border=border,
+            fg=fg,
+            accent=accent,
+            muted=muted,
+        )
         self.setStyleSheet(f"""
             QMainWindow {{ background: {bg}; }}
             QWidget {{ background: {bg}; color: {fg}; font-family: 'JetBrains Mono', monospace; }}
@@ -187,77 +257,79 @@ class WebtoonCropper(QMainWindow):
         self.canvas.setStyleSheet(f"background: {c['bg']};")
         self.canvas.update()
         self.page_list.setStyleSheet(f"""
-            QListWidget {{ background: {c['panel']}; color: {c['fg']}; border: 1px solid {c['border']}; border-radius: 6px; padding: 4px; }}
-            QListWidget::item {{ background: {c['surface']}; color: {c['fg']}; border: 1px solid {c['border']}; border-radius: 4px; padding: 4px; margin: 2px; font-size: 10px; }}
-            QListWidget::item:selected {{ background: {c['panel']}; border-color: {c['accent']}; }}
-            QListWidget::item:hover {{ border-color: {c['muted']}; }}
+            QListWidget {{ background: {c["panel"]}; color: {c["fg"]}; border: 1px solid {c["border"]}; border-radius: 6px; padding: 4px; }}
+            QListWidget::item {{ background: {c["surface"]}; color: {c["fg"]}; border: 1px solid {c["border"]}; border-radius: 4px; padding: 4px; margin: 2px; font-size: 10px; }}
+            QListWidget::item:selected {{ background: {c["panel"]}; border-color: {c["accent"]}; }}
+            QListWidget::item:hover {{ border-color: {c["muted"]}; }}
         """)
-        self.hint_label.setStyleSheet(f"color: {c['muted']}; font-size: 9px; padding: 4px;")
+        self.hint_label.setStyleSheet(
+            f"color: {c['muted']}; font-size: 9px; padding: 4px;"
+        )
         self.rect_count_lbl.setStyleSheet(f"color: {c['accent']}; font-size: 10px;")
+
+        theme_colors = _read_theme(self.theme_name)
+        if hasattr(self, "group_preview_panel") and self.group_preview_panel:
+            self.group_preview_panel.apply_theme(theme_colors)
 
     def _build_ui(self):
         tb = QToolBar("Main")
         tb.setMovable(False)
         self.addToolBar(tb)
 
-        self.btn_open_session = QPushButton("📂 Mở dự án")
-        self.btn_open_session.setToolTip("Mở lại một dự án (.wtcp) đã lưu trước đó")
+        self.btn_open_session = QPushButton(tr("open_project"))
+        self.btn_open_session.setToolTip(tr("tooltip_open_project"))
         self.btn_open_session.clicked.connect(self._load_session)
         tb.addWidget(self.btn_open_session)
 
-        self.btn_save_session = QPushButton("💾 Lưu dự án")
-        self.btn_save_session.setToolTip("Lưu toàn bộ trạng thái làm việc (trang, nhóm, vùng crop, zoom, giao diện...) vào file .wtcp")
+        self.btn_save_session = QPushButton(tr("save_project"))
+        self.btn_save_session.setToolTip(tr("tooltip_save_project"))
         self.btn_save_session.clicked.connect(self._save_session)
         tb.addWidget(self.btn_save_session)
 
         tb.addSeparator()
 
-        self.btn_add = QPushButton("+ Thêm ảnh")
+        self.btn_add = QPushButton(tr("add_images"))
         self.btn_add.clicked.connect(self._open_files)
         tb.addWidget(self.btn_add)
 
-        self.btn_add_folder = QPushButton("+ Thêm thư mục")
-        self.btn_add_folder.setToolTip("Thêm cả một thư mục (đệ quy) - phù hợp cho hàng nghìn ảnh")
+        self.btn_add_folder = QPushButton(tr("add_folder"))
+        self.btn_add_folder.setToolTip(tr("tooltip_add_folder"))
         self.btn_add_folder.clicked.connect(self._open_folder)
         tb.addWidget(self.btn_add_folder)
 
         tb.addSeparator()
 
         self.btn_delete_menu = QToolButton()
-        self.btn_delete_menu.setText("✕ Xóa")
+        self.btn_delete_menu.setText(tr("delete"))
         self.btn_delete_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.btn_delete_menu.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_delete_menu.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
 
-        # 1. Tạo widget cho thông báo
-        warning_label = QLabel("⚠️ Xóa là không cảnh báo, hãy cẩn thận")
+        warning_label = QLabel(tr("warning_no_confirm_delete"))
         warning_label.setStyleSheet("color: red; font-weight: bold; padding: 5px;")
 
-        # 2. Tạo container cho label
         widget_container = QWidget()
         layout = QVBoxLayout(widget_container)
         layout.addWidget(warning_label)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        # 3. Chuyển widget thành QAction để chèn vào Menu
         warning_action = QWidgetAction(self)
         warning_action.setDefaultWidget(widget_container)
 
-        # Tạo menu
         delete_menu = QMenu(self)
-
         delete_menu.addAction(warning_action)
 
-        # Thêm các tùy chọn
-        action_page = QAction("Xóa trang hiện tại", self)
+        action_page = QAction(tr("action_delete_current_page"), self)
         action_page.triggered.connect(self._remove_page)
 
-        action_rects = QAction("Xóa vùng trên trang", self)
+        action_rects = QAction(tr("action_delete_regions_on_page"), self)
         action_rects.triggered.connect(self._clear_rects)
 
-        action_page_and_rects = QAction("Xóa trang và vùng", self)
-        action_page_and_rects.triggered.connect(self._clear_all) # Cần định nghĩa hàm này
+        action_page_and_rects = QAction(tr("action_delete_page_and_regions"), self)
+        action_page_and_rects.triggered.connect(self._clear_all)
 
-        action_all = QAction("Xóa tất cả (Reset toàn bộ)", self)
+        action_all = QAction(tr("action_delete_all_reset"), self)
         action_all.triggered.connect(self._reset_project_state)
 
         delete_menu.addAction(action_page)
@@ -269,13 +341,13 @@ class WebtoonCropper(QMainWindow):
         self.btn_delete_menu.setMenu(delete_menu)
         tb.addWidget(self.btn_delete_menu)
 
-        self.btn_shortcuts = QPushButton("⌨ Gán phím nhóm")
-        self.btn_shortcuts.setToolTip("Cấu hình phím tắt chọn nhanh nhóm từ bàn phím")
+        self.btn_shortcuts = QPushButton(tr("shortcuts"))
+        self.btn_shortcuts.setToolTip(tr("tooltip_shortcuts"))
         self.btn_shortcuts.clicked.connect(self._open_shortcut_dialog)
         tb.addWidget(self.btn_shortcuts)
 
-        self.btn_settings = QPushButton("⚙ Cài đặt")
-        self.btn_settings.setToolTip("Cài đặt overlay gợi ý phím tắt nhóm trên canvas")
+        self.btn_settings = QPushButton(tr("settings"))
+        self.btn_settings.setToolTip(tr("tooltip_settings"))
         self.btn_settings.clicked.connect(self._open_settings_dialog)
         tb.addWidget(self.btn_settings)
 
@@ -288,7 +360,7 @@ class WebtoonCropper(QMainWindow):
         self.progress.setTextVisible(True)
         tb.addWidget(self.progress)
 
-        self.btn_crop = QPushButton("✂  Cắt và xuất nhóm")
+        self.btn_crop = QPushButton(tr("crop_export"))
         self.btn_crop.setObjectName("crop_btn")
         self.btn_crop.setFixedHeight(32)
         self.btn_crop.clicked.connect(self._do_crop)
@@ -297,103 +369,99 @@ class WebtoonCropper(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        main_layout = QHBoxLayout(central)
-        main_layout.setContentsMargins(8, 8, 8, 8)
-        main_layout.setSpacing(8)
+        central_layout = QHBoxLayout(central)
+        central_layout.setContentsMargins(8, 8, 8, 8)
+        central_layout.setSpacing(8)
 
-        # Left panel
+        self.main_spliter = QSplitter(Qt.Horizontal)
+        self.main_spliter.setHandleWidth(4)
+        central_layout.addWidget(self.main_spliter)
+
         left = QWidget()
-        left.setFixedWidth(160)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setContentsMargins(0, 0, 4, 4)
         left_layout.setSpacing(6)
 
         splitter = QSplitter(Qt.Vertical)
         self.left_splitter = splitter
 
-        lbl = QLabel("TRANG (kéo để sắp xếp)")
+        header_horizontal = QHBoxLayout()
+
+        lbl = QLabel(tr("pages"))
         self.page_label = lbl
         lbl.setObjectName("section_label")
         lbl.setWordWrap(True)
-        # left_layout.addWidget(lbl)
+        header_horizontal.addWidget(lbl)
 
         self.page_list = PageListWidget()
-        self.page_list.setFixedWidth(160)
-        self.page_list.pages_added.connect(lambda: self._rebuild_layout(full_reset=False))
-        self.page_list.pages_removed.connect(lambda: self._rebuild_layout(full_reset=True))
+        self.page_list.pages_added.connect(
+            lambda: self._rebuild_layout(full_reset=False)
+        )
+        self.page_list.pages_removed.connect(
+            lambda: self._rebuild_layout(full_reset=True)
+        )
         self.page_list.reorder_changed.connect(self._on_pages_reordered)
         self.page_list.setAcceptDrops(True)
         self.page_list.dragEnterEvent = self._list_drag_enter
         self.page_list.dropEvent = self._list_drop
-        # left_layout.addWidget(self.page_list)
 
-        lbl_group = QLabel("NHÓM CROP")
+        lbl_group = QLabel(tr("crop_groups"))
         self.group_label = lbl_group
         lbl_group.setObjectName("section_label")
-        # left_layout.addWidget(lbl_group)
 
         export_layout = QHBoxLayout()
         export_layout.setSpacing(2)
 
-        self.btn_import_groups = QPushButton("Nhập")
+        self.btn_import_groups = QPushButton(tr("import"))
         self.btn_import_groups.clicked.connect(self._import_groups)
         export_layout.addWidget(self.btn_import_groups)
 
-        self.btn_export_groups = QPushButton("Xuất")
+        self.btn_export_groups = QPushButton(tr("export"))
         self.btn_export_groups.clicked.connect(self._export_groups)
         export_layout.addWidget(self.btn_export_groups)
 
-        # left_layout.addLayout(export_layout)
-
         self.group_search_edit = QLineEdit()
-        self.group_search_edit.setPlaceholderText("🔍 Tìm nhóm...")
+        self.group_search_edit.setPlaceholderText(tr("search_groups"))
         self.group_search_edit.setClearButtonEnabled(True)
         self.group_search_edit.textChanged.connect(self._filter_groups)
 
         self.group_list = QListWidget()
         self.group_list.setObjectName("group_list")
-        # self.group_list.setFixedHeight(160)
         self.group_list.currentRowChanged.connect(self._on_group_selected)
-        # left_layout.addWidget(self.group_list)
 
         group_btn_layout = QHBoxLayout()
         group_btn_layout.setSpacing(2)
 
         self.btn_add_group = QPushButton("+")
-        self.btn_add_group.setToolTip("Thêm nhóm mới")
+        self.btn_add_group.setToolTip(tr("tooltip_add_group"))
         self.btn_add_group.clicked.connect(self._add_group)
 
         self.btn_remove_group = QPushButton("✕")
-        self.btn_remove_group.setToolTip("Xóa nhóm đang chọn")
+        self.btn_remove_group.setToolTip(tr("tooltip_remove_group"))
         self.btn_remove_group.clicked.connect(self._remove_group)
 
         self.btn_rename_group = QPushButton("✎")
-        self.btn_rename_group.setToolTip("Đổi tên nhóm")
+        self.btn_rename_group.setToolTip(tr("tooltip_rename_group"))
         self.btn_rename_group.clicked.connect(self._rename_group)
 
         group_btn_layout.addWidget(self.btn_add_group)
         group_btn_layout.addWidget(self.btn_remove_group)
         group_btn_layout.addWidget(self.btn_rename_group)
-        # left_layout.addLayout(group_btn_layout)
 
-        hint = QLabel("Cuộn chuột: Di chuyển dọc\nCtrl+Cuộn: Zoom\nChuột giữa: Kéo canvas\nChuột phải: Đổi nhóm/xóa vùng")
+        hint = QLabel(tr("help"))
         self.help_label = hint
         self.hint_label = hint
         hint.setWordWrap(True)
-        # left_layout.addWidget(hint)
 
-        # Contantier -- chứaSpliter
         page_widget = QWidget()
         page_layout = QVBoxLayout(page_widget)
         page_layout.setContentsMargins(0, 0, 0, 0)
-
-        page_layout.addWidget(lbl)
+        page_layout.addLayout(header_horizontal)
         page_layout.addWidget(self.page_list)
 
         group_widget = QWidget()
         group_layout = QVBoxLayout(group_widget)
         group_layout.setContentsMargins(0, 0, 0, 0)
-
         group_layout.addWidget(lbl_group)
         group_layout.addLayout(export_layout)
         group_layout.addWidget(self.group_search_edit)
@@ -409,21 +477,18 @@ class WebtoonCropper(QMainWindow):
         left_layout.addWidget(splitter)
         left_layout.addWidget(hint)
 
-        main_layout.addWidget(left)
-
-        # Right: canvas + scrollbar
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(4)
 
         rect_bar = QHBoxLayout()
-        lbl2 = QLabel("CANVAS — Kéo chuột để tạo vùng, Chuột phải để quản lý")
+        lbl2 = QLabel(tr("canvas_help"))
         self.canvas_label = lbl2
         lbl2.setObjectName("section_label")
         rect_bar.addWidget(lbl2)
         rect_bar.addStretch()
-        self.rect_count_lbl = QLabel("0 vùng")
+        self.rect_count_lbl = QLabel(tr("rect_count_format", count=0))
         self.rect_count_lbl.setStyleSheet("color: #89b4fa; font-size: 10px;")
         rect_bar.addWidget(self.rect_count_lbl)
         right_layout.addLayout(rect_bar)
@@ -436,9 +501,9 @@ class WebtoonCropper(QMainWindow):
         self.canvas.parent_window = self
         self.canvas.status_msg.connect(self._on_canvas_status)
         self.canvas.rect_changed.connect(self._update_rect_count)
-        self.canvas.get_groups = lambda: self.groups  # Link group provider
-        self.canvas.get_shortcuts = lambda: self.group_shortcuts  # Link overlay [phím][nhóm]
-        self.canvas.group_picked.connect(self._on_group_picked)  # Eyedropper: chọn nhanh nhóm
+        self.canvas.get_groups = lambda: self.groups
+        self.canvas.get_shortcuts = lambda: self.group_shortcuts
+        self.canvas.group_picked.connect(self._on_group_picked)
         self.canvas.overlay_settings = self.overlay_settings
         canvas_row.addWidget(self.canvas)
 
@@ -449,11 +514,19 @@ class WebtoonCropper(QMainWindow):
 
         right_layout.addLayout(canvas_row)
 
-        main_layout.addWidget(right)
+        self.group_preview_panel = GroupPreviewPanel(main_window=self)
+        self.group_preview_panel.jump_to_rect.connect(self.jump_to_crop_rect)
+
+        self.main_spliter.addWidget(left)
+        self.main_spliter.addWidget(right)
+        self.main_spliter.addWidget(self.group_preview_panel)
+        self.main_spliter.setStretchFactor(0, 1)
+        self.main_spliter.setStretchFactor(1, 3)
+        self.main_spliter.setStretchFactor(2, 1)
 
         self.status = QStatusBar()
         self.setStatusBar(self.status)
-        self.status.showMessage("Kéo thả ảnh (hoặc cả thư mục) vào bảng trái hoặc canvas để bắt đầu.")
+        self.status.showMessage(tr("greeting_message"))
 
         self._refresh_groups()
 
@@ -464,17 +537,20 @@ class WebtoonCropper(QMainWindow):
             prefix = "● " if name == self.current_group else "   "
             self.group_list.addItem(f"{prefix}{name}")
 
-        row = self.groups.index(self.current_group) if self.current_group in self.groups else -1
+        row = (
+            self.groups.index(self.current_group)
+            if self.current_group in self.groups
+            else -1
+        )
         if row >= 0:
             self.group_list.setCurrentRow(row)
 
-        # Giữ nguyên bộ lọc tìm kiếm (nếu có) sau khi danh sách được làm mới
         if hasattr(self, "group_search_edit"):
             self._filter_groups(self.group_search_edit.text())
 
+        self.group_preview_panel.update_groups(self.groups, self.current_group)
+
     def _filter_groups(self, text: str):
-        """Lọc danh sách NHÓM CROP theo từ khóa gõ trong ô tìm kiếm.
-        Chỉ ẩn/hiện các dòng trong group_list, không thay đổi self.groups."""
         keyword = text.strip().casefold()
         for row, name in enumerate(self.groups):
             match = keyword in name.casefold()
@@ -486,8 +562,6 @@ class WebtoonCropper(QMainWindow):
             self.canvas.current_group = self.current_group
 
     def _on_group_picked(self, group: str):
-        """Eyedropper: canvas vừa 'lấy mẫu' nhóm từ 1 vùng có sẵn (chuột phải
-        > Chọn nhanh vùng này) -> đồng bộ current_group + highlight sidebar."""
         if group not in self.groups:
             return
         self.current_group = group
@@ -495,7 +569,7 @@ class WebtoonCropper(QMainWindow):
         self._refresh_groups()
 
     def _add_group(self):
-        name, ok = QInputDialog.getText(self, "Thêm nhóm", "Tên nhóm mới:")
+        name, ok = QInputDialog.getText(self, tr("add_group_title"), tr("add_group_prompt"))
         if ok and name.strip():
             name = name.strip()
             if name not in self.groups:
@@ -503,17 +577,14 @@ class WebtoonCropper(QMainWindow):
                 self._refresh_groups()
                 self.current_group = name
                 self.canvas.current_group = name
-                self.status.showMessage(f"Đã thêm nhóm '{name}'")
+                self.status.showMessage(tr("status_group_added", name=name))
 
     def _remove_group(self):
         row = self.group_list.currentRow()
         if row >= 0:
-            # Không cho xóa nếu chỉ còn 1 nhóm
             if len(self.groups) <= 1:
                 QMessageBox.warning(
-                    self,
-                    "Lỗi",
-                    "Phải tồn tại ít nhất một nhóm, không thể xóa."
+                    self, tr("error"), tr("min_one_group_cannot_delete")
                 )
                 return
 
@@ -521,32 +592,36 @@ class WebtoonCropper(QMainWindow):
 
             reply = QMessageBox.question(
                 self,
-                "Xóa nhóm",
-                f"Xóa nhóm '{name}'?\nCác vùng trong nhóm này sẽ chuyển về 'Mặc định'.",
-                QMessageBox.Yes | QMessageBox.No
+                tr("delete_group_title"),
+                tr("delete_group_confirm", name=name, default_group=tr("default_group_name")),
+                QMessageBox.Yes | QMessageBox.No,
             )
 
             if reply == QMessageBox.Yes:
+                default_name = tr("default_group_name")
                 for cr in self.canvas.crop_rects:
                     if cr.group == name:
-                        cr.group = "Mặc định"
+                        cr.group = default_name
 
                 self.groups.remove(name)
                 self._refresh_groups()
                 self.canvas.update()
-                self.status.showMessage(f"Đã xóa nhóm '{name}'")
+                self.status.showMessage(tr("status_group_deleted", name=name))
+
     def _rename_group(self):
         row = self.group_list.currentRow()
         if row >= 0:
             old_name = self.groups[row]
-            if old_name == "Mặc định":
-                QMessageBox.warning(self, "Lỗi", "Không thể đổi tên nhóm 'Mặc định'.")
+            if old_name == tr("default_group_name"):
+                QMessageBox.warning(self, tr("error"), tr("rename_default_forbidden"))
                 return
-            new_name, ok = QInputDialog.getText(self, "Đổi tên nhóm", "Tên mới:", text=old_name)
+            new_name, ok = QInputDialog.getText(
+                self, tr("rename_group_title"), tr("rename_group_prompt"), text=old_name
+            )
             if ok and new_name.strip() and new_name.strip() != old_name:
                 new_name = new_name.strip()
                 if new_name in self.groups:
-                    QMessageBox.warning(self, "Lỗi", "Tên nhóm đã tồn tại.")
+                    QMessageBox.warning(self, tr("error"), tr("group_name_exists"))
                     return
                 for cr in self.canvas.crop_rects:
                     if cr.group == old_name:
@@ -556,7 +631,7 @@ class WebtoonCropper(QMainWindow):
                 self.canvas.current_group = new_name
                 self._refresh_groups()
                 self.canvas.update()
-                self.status.showMessage(f"Đã đổi tên nhóm thành '{new_name}'")
+                self.status.showMessage(tr("status_group_renamed", name=new_name))
 
     # ── drag-drop onto page list ────────────────────────────────────────
     def _list_drag_enter(self, e: QDragEnterEvent):
@@ -575,23 +650,28 @@ class WebtoonCropper(QMainWindow):
 
     # ── file operations ───────────────────────────────────────────────────
     def _open_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Chọn ảnh", "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)")
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, tr("dialog_select_images"), "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
+        )
         if paths:
             self._add_files(paths)
 
     def _open_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục chứa ảnh (sẽ quét đệ quy)")
+        folder = QFileDialog.getExistingDirectory(
+            self, tr("dialog_select_folder")
+        )
         if not folder:
             return
         paths = _collect_image_paths([folder])
         if not paths:
-            QMessageBox.information(self, "Không có ảnh", "Không tìm thấy ảnh nào trong thư mục này.")
+            QMessageBox.information(
+                self, tr("no_images_found_title"), tr("no_images_found_msg")
+            )
             return
         self._add_files(paths)
 
     def _add_files(self, paths: list, preserve_order: bool = False):
         if preserve_order:
-            # Giữ nguyên thứ tự (dùng khi khôi phục session) — không sort/dedup.
             paths = list(paths)
         else:
             paths = sorted(set(paths))
@@ -601,10 +681,11 @@ class WebtoonCropper(QMainWindow):
         self.page_list.begin_batch()
         new_infos = []
         for path in paths:
-            # Ảnh bị thiếu khi khôi phục session? Thử fallback cuối: dò theo
-            # tên file trong các path_folder đã lưu kèm project trước khi
-            # đánh dấu lỗi / hỏi người dùng relink thủ công.
-            if preserve_order and self._session_path_folders and not os.path.exists(path):
+            if (
+                preserve_order
+                and self._session_path_folders
+                and not os.path.exists(path)
+            ):
                 resolved = self._resolve_via_session_folders(path)
                 if resolved:
                     path = resolved
@@ -619,9 +700,9 @@ class WebtoonCropper(QMainWindow):
         self._probe_remaining += n
         self.progress.setRange(0, self._probe_total)
         self.progress.setValue(self._probe_total - self._probe_remaining)
-        self.progress.setFormat(f"Đang đọc ảnh… %v/%m")
+        self.progress.setFormat(tr("progress_reading_images"))
         self.progress.setVisible(True)
-        self.status.showMessage(f"Đã thêm {n} trang — đang đọc kích thước trong nền…")
+        self.status.showMessage(tr("status_added_pages_probing", count=n))
 
         for info in new_infos:
             self.pool.start(SizeProbeTask(info, self.signals))
@@ -637,9 +718,13 @@ class WebtoonCropper(QMainWindow):
         item = self._info_to_item.get(info)
         if item is not None:
             if not os.path.exists(info.path):
-                self.page_list.mark_item_error(item, "⚠ File không tồn tại (đã bị xóa/di chuyển)")
+                self.page_list.mark_item_error(
+                    item, tr("err_file_not_found")
+                )
             else:
-                self.page_list.mark_item_error(item, "⚠ Không đọc được ảnh này (file lỗi/định dạng không hỗ trợ)")
+                self.page_list.mark_item_error(
+                    item, tr("err_file_corrupt")
+                )
         if self._session_loading:
             self._session_error_infos.append(info)
         self._on_probe_done()
@@ -655,7 +740,9 @@ class WebtoonCropper(QMainWindow):
             total = self._probe_total
             self._probe_total = 0
             self._rebuild_layout(full_reset=False)
-            self.status.showMessage(f"Đã đọc xong {total} ảnh. Tổng số trang: {self.page_list.count()}.")
+            self.status.showMessage(
+                tr("status_probe_done", total=total, count=self.page_list.count())
+            )
 
             if self._pending_session is not None:
                 self._finish_session_load()
@@ -674,7 +761,6 @@ class WebtoonCropper(QMainWindow):
 
     # ── Project Session (New / Save / Open) ─────────────────────────────
     def _reset_project_state(self):
-        """Xóa sạch trạng thái hiện tại (trang, nhóm, vùng crop, session state)."""
         self._info_to_item.clear()
         self._probe_total = 0
         self._probe_remaining = 0
@@ -688,15 +774,16 @@ class WebtoonCropper(QMainWindow):
         self.page_list.clear_all()
         self.canvas.clear()
 
-        self.groups = ["Mặc định"]
-        self.current_group = "Mặc định"
+        default_group = tr("default_group_name")
+        self.groups = [default_group]
+        self.current_group = default_group
         self.group_shortcuts = {}
         self.shortcut_cycle.clear()
         self.canvas.current_group = self.current_group
         self._refresh_groups()
 
         self.btn_crop.setEnabled(False)
-        self.rect_count_lbl.setText("0 vùng")
+        self.rect_count_lbl.setText(tr("rect_count_format", count=0))
 
     def _normalize_shortcuts(self):
         fixed = {}
@@ -704,23 +791,13 @@ class WebtoonCropper(QMainWindow):
             if isinstance(sc, str):
                 fixed[group] = {"main": sc, "alt": ""}
             else:
-                fixed[group] = {
-                    "main": sc.get("main", ""),
-                    "alt": sc.get("alt", "")
-                }
+                fixed[group] = {"main": sc.get("main", ""), "alt": sc.get("alt", "")}
         self.group_shortcuts = fixed
 
     def _collect_session_data(self) -> dict:
-        """Gom toàn bộ trạng thái dự án hiện tại thành dict để ghi ra .wtcp.
-        Dùng chung cho lưu thủ công (_save_session) và tự động lưu (_autosave)."""
         self._normalize_shortcuts()
-
-        # pages ↓ groups ↓ shortcut ↓ crop_rects ↓ zoom ↓ scroll ↓ json.dump(...)
         pages = self.page_list.get_pages()
 
-        # Lưu kèm danh sách thư mục chứa ảnh gốc (không trùng lặp, giữ thứ tự
-        # xuất hiện). Dùng làm fallback cuối để tự động dò lại ảnh theo tên
-        # file nếu sau này mở dự án mà đường dẫn cũ bị mất/di chuyển.
         path_folders = []
         _seen_folders = set()
         for p in pages:
@@ -755,23 +832,22 @@ class WebtoonCropper(QMainWindow):
             },
             "ui": {
                 "window": {
-                    "x": self.x(), "y": self.y(),
-                    "width": self.width(), "height": self.height(),
+                    "x": self.x(),
+                    "y": self.y(),
+                    "width": self.width(),
+                    "height": self.height(),
                 },
                 "left_splitter": self.left_splitter.sizes(),
             },
         }
 
     def _write_session_data(self, path: str) -> bool:
-        """Ghi trạng thái dự án hiện tại xuống `path`. Trả về True nếu thành
-        công. Không hiện dialog chọn file — dùng cho cả lưu thủ công (sau khi
-        đã có path) lẫn tự động lưu."""
         data = self._collect_session_data()
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", f"Không thể lưu dự án:\n{e}")
+            QMessageBox.critical(self, tr("error"), f"{tr('err_save_project')}\n{e}")
             return False
 
         self.session_path = path
@@ -781,7 +857,7 @@ class WebtoonCropper(QMainWindow):
     def _save_session(self):
         default_path = self.session_path or "project.wtcp"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Lưu dự án", default_path, PROJECT_FILTER
+            self, tr("dialog_save_project"), default_path, PROJECT_FILTER
         )
         if not path:
             return
@@ -789,12 +865,10 @@ class WebtoonCropper(QMainWindow):
             path += PROJECT_EXT
 
         if self._write_session_data(path):
-            self.status.showMessage(f"Đã lưu dự án: {path}")
+            self.status.showMessage(tr("status_project_saved", path=path))
 
     def _load_session(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Mở dự án", "", PROJECT_FILTER
-        )
+        path, _ = QFileDialog.getOpenFileName(self, tr("dialog_open_project"), "", PROJECT_FILTER)
         if not path:
             return
 
@@ -802,31 +876,32 @@ class WebtoonCropper(QMainWindow):
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", f"Không thể đọc file dự án:\n{e}")
+            QMessageBox.critical(self, tr("error"), f"{tr('err_read_project')}\n{e}")
             return
 
-        # Đọc json ↓ khôi phục groups ↓ khôi phục shortcut ↓ import page list
         self._reset_project_state()
 
-        groups = data.get("groups") or ["Mặc định"]
-        if "Mặc định" not in groups:
-            groups.insert(0, "Mặc định")
+        default_group = tr("default_group_name")
+        groups = data.get("groups") or [default_group]
+        if default_group not in groups:
+            groups.insert(0, default_group)
         self.groups = groups
-        self.current_group = data.get("current_group", "Mặc định")
+        self.current_group = data.get("current_group", default_group)
         if self.current_group not in self.groups:
-            self.current_group = "Mặc định"
+            self.current_group = default_group
         self.canvas.current_group = self.current_group
         self.group_shortcuts = data.get("group_shortcuts", {}) or {}
         self._refresh_groups()
 
-        # Khôi phục UI (vị trí/kích thước cửa sổ, splitter) ngay lập tức —
-        # phần này không phụ thuộc vào việc ảnh đã tải xong hay chưa.
         ui = data.get("ui") or {}
         win = ui.get("window")
         if win:
             try:
                 self.move(int(win.get("x", self.x())), int(win.get("y", self.y())))
-                self.resize(int(win.get("width", self.width())), int(win.get("height", self.height())))
+                self.resize(
+                    int(win.get("width", self.width())),
+                    int(win.get("height", self.height())),
+                )
             except Exception:
                 pass
         splitter_sizes = ui.get("left_splitter")
@@ -841,48 +916,43 @@ class WebtoonCropper(QMainWindow):
 
         pages = data.get("pages") or []
         if not pages:
-            self.status.showMessage("Dự án không có trang nào.")
+            self.status.showMessage(tr("status_project_empty"))
             return
 
-        # crop_rects/view sẽ được áp dụng sau khi layout trang đã dựng xong
-        # (_finish_session_load), tránh trường hợp crop_rect load trước khi
-        # page được dựng layout.
         self._pending_session = data
         self._session_loading = True
         self._session_error_infos = []
-        # Danh sách thư mục ảnh gốc đã lưu trong project — dùng làm fallback
-        # cuối cùng để tự dò lại ảnh bị thiếu theo tên file (xem _add_files).
         self._session_path_folders = data.get("path_folders") or []
         self._session_folder_lookup = None
 
-        self.status.showMessage(f"Đang khôi phục dự án — nạp {len(pages)} trang…")
+        self.status.showMessage(tr("status_restoring_project", count=len(pages)))
         self._add_files(pages, preserve_order=True)
 
     def _finish_session_load(self):
-        """Gọi khi toàn bộ ảnh của session đã probe xong: khôi phục
-        crop_rects ↓ zoom ↓ scroll. Quan trọng: chỉ chạy sau khi layout
-        trang (canvas.pages / y_offset) đã được dựng."""
         data = self._pending_session
         self._pending_session = None
         if data is None:
             return
 
+        default_group = tr("default_group_name")
         raw_rects = data.get("crop_rects") or []
         self.canvas.crop_rects = [
             CropRect(
                 QRect(r["x"], r["y"], r["w"], r["h"]),
                 r.get("index", i + 1),
-                r.get("group", "Mặc định"),
+                r.get("group", default_group),
             )
             for i, r in enumerate(raw_rects)
         ]
         sel = data.get("selected_rect", -1)
-        self.canvas.selected_rect_idx = sel if 0 <= sel < len(self.canvas.crop_rects) else -1
+        self.canvas.selected_rect_idx = (
+            sel if 0 <= sel < len(self.canvas.crop_rects) else -1
+        )
 
         view = data.get("view") or {}
         if "scale" in view:
             self.canvas.scale = float(view["scale"])
-            self.canvas._scale_initialized = True  # đừng để auto fit-width ghi đè
+            self.canvas._scale_initialized = True
         if "scroll" in view:
             self.canvas.scroll_y = float(view["scroll"])
         if "offset_x" in view:
@@ -894,20 +964,16 @@ class WebtoonCropper(QMainWindow):
         self._update_rect_count()
         n_missing = len(self._session_error_infos)
         if n_missing:
-            self.status.showMessage(f"Đã khôi phục dự án — thiếu {n_missing} ảnh.")
+            self.status.showMessage(tr("status_project_restored_missing", count=n_missing))
         else:
-            self.status.showMessage(f"Đã khôi phục dự án: {Path(self.session_path).name}")
+            self.status.showMessage(
+                tr("status_project_restored", name=Path(self.session_path).name)
+            )
 
         if not self._session_error_infos:
             self._session_loading = False
 
-    # ── fallback tự động: dò ảnh thiếu trong path_folder đã lưu ──────────
     def _resolve_via_session_folders(self, missing_path: str) -> "str | None":
-        """Khi 1 ảnh trong session không còn tồn tại ở đường dẫn cũ, thử tìm
-        file cùng tên trong các thư mục đã lưu (self._session_path_folders)
-        — đây là fallback cuối cùng trước khi coi là ảnh bị thiếu thật sự.
-        Kết quả được cache lại (basename -> full path) để không phải quét
-        lại thư mục cho từng ảnh."""
         if self._session_folder_lookup is None:
             lookup: dict = {}
             for folder in self._session_path_folders:
@@ -923,7 +989,6 @@ class WebtoonCropper(QMainWindow):
             return found
         return None
 
-    # ── xử lý ảnh bị mất/di chuyển khi mở lại session ────────────────────
     def _maybe_prompt_relink(self):
         infos = self._session_error_infos
         if not infos:
@@ -931,33 +996,30 @@ class WebtoonCropper(QMainWindow):
             return
 
         names = "\n".join(f"⚠ {Path(i.path).name}" for i in infos[:15])
-        more = f"\n… (+{len(infos) - 15} ảnh khác)" if len(infos) > 15 else ""
+        more = tr("missing_images_more", count=len(infos) - 15) if len(infos) > 15 else ""
         box = QMessageBox(self)
-        box.setWindowTitle("Thiếu ảnh")
-        box.setText(f"Thiếu {len(infos)} ảnh trong dự án:\n{names}{more}")
-        skip_btn = box.addButton("Bỏ qua", QMessageBox.RejectRole)
-        relink_btn = box.addButton("Chọn thư mục mới…", QMessageBox.AcceptRole)
+        box.setWindowTitle(tr("missing_images_title"))
+        box.setText(f"{tr('missing_images_msg', count=len(infos))}\n{names}{more}")
+        skip_btn = box.addButton(tr("btn_skip"), QMessageBox.RejectRole)
+        relink_btn = box.addButton(tr("btn_select_new_folder"), QMessageBox.AcceptRole)
         box.exec()
 
-        # Sau khi người dùng quyết định, tắt cờ đang-load để tránh
-        # hiện lại hộp thoại này lặp vô hạn.
         self._session_loading = False
 
         if box.clickedButton() == relink_btn:
             self._relink_missing(infos)
 
     def _relink_missing(self, infos: list):
-        folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục chứa ảnh gốc (sẽ dò theo tên file)")
+        folder = QFileDialog.getExistingDirectory(
+            self, tr("dialog_select_source_folder")
+        )
         if not folder:
             return
 
-        # Ghi nhớ thư mục vừa chọn để lần save tiếp theo sẽ lưu kèm vào
-        # path_folders — giúp các lần mở session sau tự fallback được luôn.
         if folder not in self._session_path_folders:
             self._session_path_folders.append(folder)
-        self._session_folder_lookup = None  # sẽ được build lại (bao gồm folder mới) nếu cần
+        self._session_folder_lookup = None
 
-        # Lập chỉ mục tên file trong thư mục mới (đệ quy).
         lookup: dict = {}
         for root, _dirs, files in os.walk(folder):
             for f in files:
@@ -973,7 +1035,7 @@ class WebtoonCropper(QMainWindow):
                 still_missing.append(info)
 
         if not relinked:
-            self.status.showMessage("Không tìm thấy ảnh nào khớp tên trong thư mục đã chọn.")
+            self.status.showMessage(tr("status_relink_no_match"))
             return
 
         n = len(relinked)
@@ -981,11 +1043,9 @@ class WebtoonCropper(QMainWindow):
         self._probe_remaining += n
         self.progress.setRange(0, self._probe_total)
         self.progress.setValue(self._probe_total - self._probe_remaining)
-        self.progress.setFormat("Đang đọc lại ảnh… %v/%m")
+        self.progress.setFormat(tr("progress_reading_relinked"))
         self.progress.setVisible(True)
 
-        # Trong lúc chờ các ảnh relink probe lại, vẫn theo dõi lỗi tiếp
-        # (phòng trường hợp file tìm thấy nhưng vẫn hỏng).
         self._session_error_infos = still_missing
         self._session_loading = True
 
@@ -998,7 +1058,7 @@ class WebtoonCropper(QMainWindow):
             self.pool.start(ThumbTask(info, THUMB_WIDTH, self.signals))
 
         self.status.showMessage(
-            f"Đã tìm lại {n} ảnh, đang tải… (còn {len(still_missing)} chưa tìm thấy)"
+            tr("status_relinked_found", found=n, missing=len(still_missing))
         )
 
     # ── page management ─────────────────────────────────────────────────
@@ -1011,8 +1071,6 @@ class WebtoonCropper(QMainWindow):
         self.page_list.remove_selected()
 
     def _clear_all(self):
-        # reply = QMessageBox.question(self, "Xóa tất cả", "Xóa tất cả trang và vùng crop?", QMessageBox.Yes | QMessageBox.No)
-        # if reply == QMessageBox.Yes:
         self._info_to_item.clear()
         self._probe_total = 0
         self._probe_remaining = 0
@@ -1020,21 +1078,18 @@ class WebtoonCropper(QMainWindow):
         self.page_list.clear_all()
         self.canvas.clear()
         self.btn_crop.setEnabled(False)
-        self.rect_count_lbl.setText("0 vùng")
+        self.rect_count_lbl.setText(tr("rect_count_format", count=0))
 
     def _clear_rects(self):
         self.canvas.crop_rects.clear()
         self.canvas.selected_rect_idx = -1
         self.canvas.update()
-        self.rect_count_lbl.setText("0 vùng")
+        self.rect_count_lbl.setText(tr("rect_count_format", count=0))
         self.btn_crop.setEnabled(False)
-        self.status.showMessage("Đã xóa tất cả vùng crop.")
+        self.status.showMessage(tr("status_all_rects_cleared"))
 
     # ── page reorder (kéo-thả sắp xếp lại / đổi chỗ 2 trang) ─────────────
     def _on_pages_reordered(self):
-        """Thứ tự trang vừa thay đổi. Khác với thêm/xóa trang, ở đây ta GIỮ
-        LẠI các vùng crop đã vẽ bằng cách bám theo trang gốc của từng vùng,
-        thay vì xóa sạch (canvas.set_pages sẽ clear crop_rects)."""
         pages = self.page_list.get_pages()
         if not pages:
             self.canvas.clear()
@@ -1045,7 +1100,7 @@ class WebtoonCropper(QMainWindow):
         valid = sum(1 for p in pages if p.height > 0)
         if valid == len(pages):
             self.status.showMessage(
-                f"{len(pages)} trang — {self.canvas.total_width}×{self.canvas.total_height}px. Vẽ vùng crop trên canvas."
+                tr("status_pages_layout_ready", count=len(pages), w=self.canvas.total_width, h=self.canvas.total_height)
             )
         self._update_rect_count()
 
@@ -1062,7 +1117,9 @@ class WebtoonCropper(QMainWindow):
             self.canvas.update_layout(pages)
         valid = sum(1 for p in pages if p.height > 0)
         if valid == len(pages):
-            self.status.showMessage(f"{len(pages)} trang — {self.canvas.total_width}×{self.canvas.total_height}px. Vẽ vùng crop trên canvas.")
+            self.status.showMessage(
+                tr("status_pages_layout_ready", count=len(pages), w=self.canvas.total_width, h=self.canvas.total_height)
+            )
         self._update_rect_count()
 
     # ── crop & export by group (reads source files on demand) ────────────
@@ -1070,7 +1127,7 @@ class WebtoonCropper(QMainWindow):
         if not self.canvas.pages or not self.canvas.crop_rects:
             return
 
-        out_dir = QFileDialog.getExistingDirectory(self, "Chọn thư mục gốc để lưu crop")
+        out_dir = QFileDialog.getExistingDirectory(self, tr("dialog_select_crop_output"))
         if not out_dir:
             return
 
@@ -1136,7 +1193,9 @@ class WebtoonCropper(QMainWindow):
 
                     src_img = get_source(page.path)
                     if src_img.isNull():
-                        errors.append(f"{group_name}/#{cr.index} ({Path(page.path).name})")
+                        errors.append(
+                            f"{group_name}/#{cr.index} ({Path(page.path).name})"
+                        )
                         continue
 
                     src_y = inter_top - page_top
@@ -1156,25 +1215,23 @@ class WebtoonCropper(QMainWindow):
                 else:
                     errors.append(f"{group_name}/#{cr.index}")
 
-        msg = f"✓ Đã lưu {total_saved}/{len(self.canvas.crop_rects)} vùng vào:\n{out_dir}"
+        msg = tr("crop_success_msg", saved=total_saved, total=len(self.canvas.crop_rects), path=out_dir)
 
         project_saved_path = self._maybe_export_project_file(out_dir)
         if project_saved_path:
-            msg += f"\n✓ Đã kèm file dự án: {os.path.basename(project_saved_path)}"
+            msg += f"\n{tr('crop_project_attached_msg', name=os.path.basename(project_saved_path))}"
 
         if errors:
             shown = ", ".join(errors[:10])
             more = f" (+{len(errors) - 10} khác)" if len(errors) > 10 else ""
-            msg += f"\n✗ Lỗi: {shown}{more}"
-        QMessageBox.information(self, "Crop xong", msg)
-        self.status.showMessage(f"Đã crop {total_saved} vùng vào {len(grouped_rects)} thư mục nhóm.")
+            msg += f"\n{tr('crop_errors_msg', errors=f'{shown}{more}')}"
+        QMessageBox.information(self, tr("crop_complete_title"), msg)
+        self.status.showMessage(
+            tr("status_crop_complete", saved=total_saved, groups=len(grouped_rects))
+        )
 
     # ── xuất kèm file dự án (.wtcp) khi crop, nếu bật trong Cài đặt ─────────
     def _maybe_export_project_file(self, out_dir: str) -> "str | None":
-        """Nếu 'Xuất kèm file dự án (.wtcp) khi crop' đang bật trong Cài đặt,
-        lưu thêm 1 bản snapshot trạng thái dự án hiện tại vào out_dir. Không
-        đổi self.session_path — đây chỉ là 1 bản sao đi kèm output, khác với
-        Lưu dự án thủ công (Ctrl+S)."""
         if not self.overlay_settings.get("export_project_file_enabled", False):
             return None
 
@@ -1187,7 +1244,7 @@ class WebtoonCropper(QMainWindow):
                 json.dump(data, f, ensure_ascii=False, indent=2)
             return out_path
         except Exception as e:
-            self.status.showMessage(f"Không thể xuất kèm file dự án: {e}")
+            self.status.showMessage(tr("status_export_project_err", err=e))
             return None
 
     # ── helpers ───────────────────────────────────────────────────────────
@@ -1196,39 +1253,31 @@ class WebtoonCropper(QMainWindow):
 
     def _update_rect_count(self, _=None):
         n = len(self.canvas.crop_rects)
-        self.rect_count_lbl.setText(f"{n} vùng")
+        self.rect_count_lbl.setText(tr("rect_count_format", count=n))
         self.btn_crop.setEnabled(n > 0 and len(self.canvas.pages) > 0)
+        self.group_preview_panel.refresh_thumbnails()
 
     # -- Tool -----------------------------------------------------------------
     def _export_groups(self):
         path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Xuất danh sách nhóm",
-            "groups.json",
-            "JSON Files (*.json)"
+            self, tr("dialog_export_groups"), "groups.json", "JSON Files (*.json)"
         )
         if not path:
             return
 
-        data = {
-            "groups": self.groups,
-            "current_group": self.current_group
-        }
+        data = {"groups": self.groups, "current_group": self.current_group}
 
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
 
-            self.status.showMessage("Đã xuất groups JSON thành công")
+            self.status.showMessage(tr("status_export_groups_success"))
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", str(e))
+            QMessageBox.critical(self, tr("error"), str(e))
 
     def _import_groups(self):
         path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Nhập danh sách nhóm",
-            "",
-            "JSON Files (*.json)"
+            self, tr("dialog_import_groups"), "", "JSON Files (*.json)"
         )
         if not path:
             return
@@ -1239,32 +1288,36 @@ class WebtoonCropper(QMainWindow):
 
             groups = data.get("groups", [])
             if not isinstance(groups, list) or not groups:
-                QMessageBox.warning(self, "Lỗi", "File JSON không hợp lệ")
+                QMessageBox.warning(self, tr("error"), tr("err_invalid_json"))
                 return
 
-            # đảm bảo luôn có Mặc định
-            if "Mặc định" not in groups:
-                groups.insert(0, "Mặc định")
+            default_group = tr("default_group_name")
+            if default_group not in groups:
+                groups.insert(0, default_group)
 
             self.groups = groups
 
-            self.current_group = data.get("current_group", "Mặc định")
+            self.current_group = data.get("current_group", default_group)
             if self.current_group not in self.groups:
-                self.current_group = "Mặc định"
+                self.current_group = default_group
 
             self.canvas.current_group = self.current_group
             self._refresh_groups()
-            self.status.showMessage("Đã nhập groups JSON thành công")
+            self.status.showMessage(tr("status_import_groups_success"))
 
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", str(e))
+            QMessageBox.critical(self, tr("error"), str(e))
 
     def _open_shortcut_dialog(self):
-        dialog = ShortcutChooserDialog(self.groups, self.group_shortcuts, self)
+        theme_colors = _read_theme(self.theme_name)
+        dialog = ShortcutChooserDialog(
+            self.groups,
+            self.group_shortcuts,
+            self,
+            theme=theme_colors
+        )
         if dialog.exec() == ShortcutChooserDialog.Accepted:
             self.group_shortcuts = dialog.get_shortcuts()
-
-            # Reset trạng thái Round Robin
             self.shortcut_cycle.clear()
 
             status_lst = []
@@ -1275,53 +1328,129 @@ class WebtoonCropper(QMainWindow):
                 if keys:
                     status_lst.append(f"[{keys}] {group}")
 
-            self.status.showMessage(
-                f"Đã cập nhật phím tắt nhóm: {', '.join(status_lst)}"
-                if status_lst else "Đã xóa toàn bộ phím tắt nhóm"
-            )
+            if status_lst:
+                msg = tr("status_shortcuts_updated", shortcuts=", ".join(status_lst))
+            else:
+                msg = tr("status_shortcuts_cleared")
 
-            # Cập nhật overlay gợi ý phím tắt trên canvas
+            self.status.showMessage(msg)
             self.canvas.update()
 
     def _open_settings_dialog(self):
         dialog = SettingsDialog(
-            self.overlay_settings, self,
+            self.overlay_settings,
+            self,
             on_reset_autosave=self._reset_autosave_timer,
         )
         if dialog.exec() == SettingsDialog.Accepted:
             self.overlay_settings = dialog.get_settings()
             self.language = self.overlay_settings.get("language", "vi")
+            i18n.set_language(self.language)
             self.theme_name = self.overlay_settings.get("theme", "dark")
+
             self._setup_style()
+
+            theme_colors = _read_theme(self.theme_name)
             self._apply_theme_to_widgets()
+
             self._apply_language()
+            self.canvas.theme_colors = theme_colors
             self.canvas.overlay_settings = self.overlay_settings
+
             save_settings(self.overlay_settings)
             self.canvas.update()
             self._apply_autosave_settings()
-            self.status.showMessage("Đã lưu cài đặt")
+            self.status.showMessage(tr("saved_settings"))
 
     def _apply_language(self):
-        try:
-            translations = json.loads((Path(__file__).resolve().parent / "langs" / f"{self.language}.json").read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            translations = json.loads((Path(__file__).resolve().parent / "langs" / "vi.json").read_text(encoding="utf-8"))
-        widgets = (self.btn_open_session, self.btn_save_session, self.btn_add, self.btn_add_folder,
-                   self.btn_delete_menu, self.btn_shortcuts, self.btn_settings, self.btn_crop)
-        keys = ("open_project", "save_project", "add_images", "add_folder", "delete", "shortcuts", "settings", "crop_export")
+        i18n.set_language(self.language)
+
+        widgets = (
+            self.btn_open_session,
+            self.btn_save_session,
+            self.btn_add,
+            self.btn_add_folder,
+            self.btn_delete_menu,
+            self.btn_shortcuts,
+            self.btn_settings,
+            self.btn_crop,
+        )
+        keys = (
+            "open_project",
+            "save_project",
+            "add_images",
+            "add_folder",
+            "delete",
+            "shortcuts",
+            "settings",
+            "crop_export",
+        )
         for widget, key in zip(widgets, keys):
-            widget.setText(translations[key])
-        self.page_label.setText(translations["pages"])
-        self.group_label.setText(translations["crop_groups"])
-        self.btn_import_groups.setText(translations["import"])
-        self.btn_export_groups.setText(translations["export"])
-        self.group_search_edit.setPlaceholderText(translations["search_groups"])
-        self.help_label.setText(translations["help"])
-        self.canvas_label.setText(translations["canvas_help"])
+            widget.setText(tr(key))
+
+        self.page_label.setText(tr("pages"))
+        self.group_label.setText(tr("crop_groups"))
+        self.btn_import_groups.setText(tr("import"))
+        self.btn_export_groups.setText(tr("export"))
+        self.group_search_edit.setPlaceholderText(tr("search_groups"))
+        self.help_label.setText(tr("help"))
+        self.canvas_label.setText(tr("canvas_help"))
+
+        self.btn_add_group.setToolTip(tr("tooltip_add_group"))
+        self.btn_remove_group.setToolTip(tr("tooltip_remove_group"))
+        self.btn_rename_group.setToolTip(tr("tooltip_rename_group"))
+
+        if hasattr(self, "group_preview_panel") and self.group_preview_panel:
+            self.group_preview_panel.apply_language()
+        if hasattr(self, "canvas") and self.canvas:
+            self.canvas.update()
+
+    def _apply_new_page_order(self, new_order: list):
+        n = self.page_list.count()
+        if len(new_order) != n:
+            return
+        cur = [self.page_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(n)]
+        if all(a is b for a, b in zip(cur, new_order)):
+            return
+
+        pos = {id(info): i for i, info in enumerate(cur)}
+        self.page_list.setUpdatesEnabled(False)
+        self.page_list.blockSignals(True)
+        try:
+            for i, target in enumerate(new_order):
+                if cur[i] is target:
+                    continue
+                j = pos[id(target)]
+                self.page_list.swap_rows(i, j)
+                cur[i], cur[j] = cur[j], cur[i]
+                pos[id(cur[i])] = i
+                pos[id(cur[j])] = j
+        finally:
+            self.page_list.blockSignals(False)
+            self.page_list.setUpdatesEnabled(True)
+
+        self.page_list.reorder_changed.emit()
+
+    def jump_to_crop_rect(self, cr):
+        if not cr or not self.canvas.pages:
+            return
+
+        for idx, rect_item in enumerate(self.canvas.crop_rects):
+            if rect_item.index == cr.index and rect_item.group == cr.group:
+                self.canvas.selected_rect_idx = idx
+                break
+
+        canvas_h = self.canvas.height()
+        target_y = cr.rect.center().y() - (canvas_h / (2 * self.canvas.scale))
+
+        self.canvas.scroll_y = max(0, target_y)
+        self.canvas._clamp_scroll()
+        self.canvas._update_scrollbar()
+        self.canvas.update()
+        self.status.showMessage(tr("status_jumped_to_rect", index=cr.index, group=cr.group))
 
     # ── Tự động lưu dự án ────────────────────────────────────────────────
     def _apply_autosave_settings(self):
-        """Bật/tắt và đặt lại chu kỳ timer tự động lưu theo overlay_settings."""
         enabled = bool(self.overlay_settings.get("autosave_enabled", False))
         minutes = int(self.overlay_settings.get("autosave_interval_minutes", 5) or 1)
         minutes = max(1, minutes)
@@ -1332,9 +1461,6 @@ class WebtoonCropper(QMainWindow):
             self.autosave_timer.start()
 
     def _reset_autosave_timer(self) -> bool:
-        """Khởi động lại đếm giờ tự động lưu ngay từ bây giờ (nút [Reset thời
-        gian lưu] trong Cài đặt), không thay đổi trạng thái bật/tắt.
-        Trả về True nếu tự động lưu đang bật và đã reset thành công."""
         if self.autosave_timer.isActive():
             self.autosave_timer.stop()
             self.autosave_timer.start()
@@ -1342,40 +1468,33 @@ class WebtoonCropper(QMainWindow):
         return False
 
     def _autosave(self):
-        """Tự động lưu dự án hiện tại xuống đúng đường dẫn đang mở, không mở
-        dialog. Bỏ qua nếu dự án chưa từng được lưu (chưa có đường dẫn) hoặc
-        chưa có trang nào để lưu."""
         if not self.session_path:
             return
         if not self.page_list.get_pages():
             return
         if self._write_session_data(self.session_path):
             self.status.showMessage(
-                f"Đã tự động lưu dự án lúc {QTime.currentTime().toString('HH:mm:ss')}",
+                tr("status_autosaved_at", time=QTime.currentTime().toString('HH:mm:ss')),
                 4000,
             )
 
     def keyPressEvent(self, event):
-        """Bắt sự kiện bấm phím (hỗ trợ tổ hợp Ctrl/Shift/Alt) để chuyển
-        nhóm (hỗ trợ Round Robin)."""
         combo = key_event_to_combo_string(event)
 
         if combo:
             combo_cf = combo.casefold()
 
-            # Lấy tất cả nhóm dùng chung tổ hợp phím này
             matched_groups = [
                 group
                 for group, shortcut in self.group_shortcuts.items()
-                if isinstance(shortcut, dict) and (
+                if isinstance(shortcut, dict)
+                and (
                     (shortcut.get("main") or "").casefold() == combo_cf
                     or (shortcut.get("alt") or "").casefold() == combo_cf
                 )
             ]
 
             if matched_groups:
-
-                # Lấy vị trí hiện tại của phím
                 idx = self.shortcut_cycle[combo]
 
                 if idx >= len(matched_groups):
@@ -1383,27 +1502,25 @@ class WebtoonCropper(QMainWindow):
 
                 target_group = matched_groups[idx]
 
-                # Chuẩn bị cho lần nhấn tiếp theo
                 self.shortcut_cycle[combo] = (idx + 1) % len(matched_groups)
 
-                # Chuyển nhóm
                 self.current_group = target_group
                 self.canvas.current_group = target_group
 
                 self._refresh_groups()
 
                 if self.canvas.selected_rect_idx >= 0:
-                    self.canvas.crop_rects[self.canvas.selected_rect_idx].group = target_group
+                    self.canvas.crop_rects[
+                        self.canvas.selected_rect_idx
+                    ].group = target_group
                     self.canvas.update()
                     self.canvas.rect_changed.emit()
                     self.status.showMessage(
-                        f"Phím [{combo}] → {target_group} "
-                        f"({idx + 1}/{len(matched_groups)})"
+                        tr("status_key_switch_group", combo=combo, group=target_group, current=idx + 1, total=len(matched_groups))
                     )
                 else:
                     self.status.showMessage(
-                        f"Phím [{combo}] → {target_group} "
-                        f"({idx + 1}/{len(matched_groups)})"
+                        tr("status_key_switch_group", combo=combo, group=target_group, current=idx + 1, total=len(matched_groups))
                     )
                 return
 

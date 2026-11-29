@@ -5,20 +5,27 @@ Bảng danh sách trang (panel bên trái) với khả năng kéo-thả để s�
 thứ tự trang, đánh dấu lỗi ảnh, và đổi vị trí 2 trang qua menu chuột phải.
 ─────────────────────────────────────────────────────────────────────────────
 """
+
 from pathlib import Path
 
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
-    QListWidget, QListWidgetItem, QAbstractItemView, QInputDialog, QMenu
+    QAbstractItemView,
+    QInputDialog,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QSizePolicy,
 )
-from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QPixmap, QImage
 
-from webtoon_common import PageInfo, THUMB_WIDTH
+from libs.i18n import tr
+from webtoon_common import THUMB_WIDTH, PageInfo
 
 
-#─────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Page list (left panel) with drag-to-reorder
-#─────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 class PageListWidget(QListWidget):
     pages_added = Signal()
     pages_removed = Signal()
@@ -31,7 +38,8 @@ class PageListWidget(QListWidget):
         self.setAcceptDrops(True)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setSpacing(4)
-        self.setFixedWidth(140)
+        self.setContentsMargins(0, 0, 4, 4)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setUniformItemSizes(True)  # big perf win for huge lists
         self.setStyleSheet("""
             QListWidget {
@@ -99,7 +107,11 @@ class PageListWidget(QListWidget):
         item.setText(short)
         self.clear_item_error(item)
 
-    def mark_item_error(self, item: QListWidgetItem, message: str = "Không đọc được ảnh này"):
+    def mark_item_error(
+        self, item: QListWidgetItem, message: str = None
+    ):
+        if message is None:
+            message = tr("image_read_error")
         if not item.text().endswith(" ⚠"):
             item.setText(item.text() + " ⚠")
         item.setToolTip(message)
@@ -130,7 +142,7 @@ class PageListWidget(QListWidget):
             return
 
         menu = QMenu(self)
-        swap_action = menu.addAction("🔀 Đổi vị trí với trang số...")
+        swap_action = menu.addAction(tr("menu_swap_page"))
         action = menu.exec(e.globalPos())
 
         if action == swap_action:
@@ -144,11 +156,11 @@ class PageListWidget(QListWidget):
 
         target, ok = QInputDialog.getInt(
             self,
-            "Đổi vị trí trang",
-            f"Trang hiện tại: {row + 1}\nNhập số trang muốn đổi chỗ (1 - {total}):",
-            value=row + 1,
-            min=1,
-            max=total,
+            tr("swap_dialog_title"),
+            tr("swap_dialog_prompt", current=row + 1, total=total),
+            row + 1,
+            1,
+            total,
         )
         if not ok:
             return

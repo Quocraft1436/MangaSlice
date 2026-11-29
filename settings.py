@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QSettings, QTime
 from PySide6.QtGui import QColor
 import json
 from pathlib import Path
-
+from libs.i18n import tr
 
 def _read_theme(theme_name: str) -> dict:
     """Load theme colors from themes/<name>.json, with a safe dark fallback."""
@@ -29,6 +29,7 @@ def _read_theme(theme_name: str) -> dict:
         except (OSError, json.JSONDecodeError):
             continue
     return {"bg": "#11111b", "panel": "#181825", "surface": "#1e1e2e", "border": "#313244", "fg": "#cdd6f4", "accent": "#89b4fa", "muted": "#6c7086"}
+
 ORG_NAME = "WebtoonCropper"
 APP_NAME = "WebtoonCropper"
 
@@ -37,11 +38,11 @@ CORNER_TOP_RIGHT = "top_right"
 CORNER_BOTTOM_LEFT = "bottom_left"
 CORNER_BOTTOM_RIGHT = "bottom_right"
 
-CORNER_LABELS = {
-    CORNER_TOP_LEFT: "Trên trái",
-    CORNER_TOP_RIGHT: "Trên phải",
-    CORNER_BOTTOM_LEFT: "Dưới trái",
-    CORNER_BOTTOM_RIGHT: "Dưới phải",
+CORNER_KEYS = {
+    CORNER_TOP_LEFT: "corner_top_left",
+    CORNER_TOP_RIGHT: "corner_top_right",
+    CORNER_BOTTOM_LEFT: "corner_bottom_left",
+    CORNER_BOTTOM_RIGHT: "corner_bottom_right",
 }
 
 DEFAULT_SETTINGS = {
@@ -76,7 +77,9 @@ def load_settings() -> dict:
     s.endGroup()
     if result["language"] not in {"vi", "en", "cz"}:
         result["language"] = "en"
-    if result["theme"] not in {"dark", "qt6", "light", "raspberry"}:
+    theme_folder = Path(__file__).resolve().parent / "themes"
+    valid_themes = {p.stem for p in theme_folder.glob("*.json")}
+    if result["theme"] not in valid_themes:
         result["theme"] = "dark"
 
     s.beginGroup("autosave")
@@ -100,7 +103,7 @@ def load_settings() -> dict:
     )
     s.endGroup()
 
-    if result["overlay_corner"] not in CORNER_LABELS:
+    if result["overlay_corner"] not in CORNER_KEYS:
         result["overlay_corner"] = CORNER_TOP_RIGHT
     if not QColor(result["overlay_color"]).isValid():
         result["overlay_color"] = DEFAULT_SETTINGS["overlay_color"]
@@ -148,7 +151,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, current_settings: dict, parent=None, on_reset_autosave=None):
         super().__init__(parent)
-        self.setWindowTitle("Cài đặt")
+        self.setWindowTitle(tr("settings_title"))
         self.setMinimumWidth(380)
 
         self._settings = dict(DEFAULT_SETTINGS)
@@ -159,20 +162,20 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
-        ui_box = QGroupBox("Giao diện")
+        ui_box = QGroupBox(tr("ui_group"))
         ui_layout = QVBoxLayout(ui_box)
         row_language = QHBoxLayout()
-        row_language.addWidget(QLabel("Ngôn ngữ:"))
+        row_language.addWidget(QLabel(tr("language_label")))
         self.combo_language = QComboBox()
-        for code, label in (("vi", "Tiếng Việt"), ("en", "English")):
-            self.combo_language.addItem(label, code)
+        for code, label_key in (("vi", "lang_vi"), ("en", "lang_en")):
+            self.combo_language.addItem(tr(label_key), code)
         idx = self.combo_language.findData(self._settings.get("language", "vi"))
         self.combo_language.setCurrentIndex(max(0, idx))
         row_language.addWidget(self.combo_language, 1)
         ui_layout.addLayout(row_language)
 
         row_theme = QHBoxLayout()
-        row_theme.addWidget(QLabel("Theme:"))
+        row_theme.addWidget(QLabel(tr("theme_label")))
         self.combo_theme = QComboBox()
         theme_path = Path(__file__).resolve().parent / "themes"
         theme_names = {"dark": "Dark", "qt6": "Qt6", "light": "Light", "raspberry": "Purple Raspberry"}
@@ -230,20 +233,20 @@ class SettingsDialog(QDialog):
 
     def _build_remaining_settings(self, layout):
 
-        box = QGroupBox("Overlay gợi ý phím tắt nhóm")
+        box = QGroupBox(tr("overlay_group"))
         box_layout = QVBoxLayout(box)
 
-        self.chk_enabled = QCheckBox("Hiện overlay gợi ý phím tắt trên canvas")
+        self.chk_enabled = QCheckBox(tr("overlay_enable"))
         self.chk_enabled.setChecked(self._settings["overlay_enabled"])
         self.chk_enabled.toggled.connect(self._update_enabled_state)
         box_layout.addWidget(self.chk_enabled)
 
         # Vị trí góc
         row_pos = QHBoxLayout()
-        row_pos.addWidget(QLabel("Vị trí góc:"))
+        row_pos.addWidget(QLabel(tr("overlay_position")))
         self.combo_corner = QComboBox()
-        for key, label in CORNER_LABELS.items():
-            self.combo_corner.addItem(label, key)
+        for key, key_i18n in CORNER_KEYS.items():
+            self.combo_corner.addItem(tr(key_i18n), key)
         idx = self.combo_corner.findData(self._settings["overlay_corner"])
         if idx >= 0:
             self.combo_corner.setCurrentIndex(idx)
@@ -252,7 +255,7 @@ class SettingsDialog(QDialog):
 
         # Màu chữ
         row_color = QHBoxLayout()
-        row_color.addWidget(QLabel("Màu chữ:"))
+        row_color.addWidget(QLabel(tr("overlay_text_color")))
         self.btn_color = QPushButton()
         self.btn_color.setFixedSize(60, 24)
         self._current_color = QColor(self._settings["overlay_color"])
@@ -264,7 +267,7 @@ class SettingsDialog(QDialog):
 
         # Cỡ chữ
         row_size = QHBoxLayout()
-        row_size.addWidget(QLabel("Cỡ chữ:"))
+        row_size.addWidget(QLabel(tr("overlay_font_size")))
         self.slider_size = QSlider(Qt.Horizontal)
         self.slider_size.setMinimum(8)
         self.slider_size.setMaximum(24)
@@ -278,19 +281,19 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(box)
 
-        preview_hint = QLabel("Định dạng hiển thị overlay: [phím] nhóm, nhóm, ...")
+        preview_hint = QLabel(tr("overlay_format_hint"))
         preview_hint.setObjectName("settings_hint")
         layout.addWidget(preview_hint)
 
         # ── Auto-fill vùng khi double-click ─────────────────────────────────
-        auto_box = QGroupBox("Double-click auto-fill vùng")
+        auto_box = QGroupBox(tr("auto_region_group"))
         auto_layout = QVBoxLayout(auto_box)
 
-        self.chk_auto_region = QCheckBox("Bật tự động dò & tạo vùng khi double-click trên canvas")
+        self.chk_auto_region = QCheckBox(tr("auto_region_enable"))
         self.chk_auto_region.setChecked(self._settings["auto_region_enabled"])
         auto_layout.addWidget(self.chk_auto_region)
 
-        auto_hint = QLabel("Tắt đi nếu bạn chỉ muốn vẽ tay, tránh double-click nhầm tạo vùng ngoài ý muốn.")
+        auto_hint = QLabel(tr("auto_region_hint"))
         auto_hint.setObjectName("settings_hint")
         auto_hint.setWordWrap(True)
         auto_layout.addWidget(auto_hint)
@@ -298,17 +301,14 @@ class SettingsDialog(QDialog):
         layout.addWidget(auto_box)
 
         # ── Xuất kèm file dự án khi crop ────────────────────────────────────
-        export_box = QGroupBox("Xuất file")
+        export_box = QGroupBox(tr("export_group"))
         export_layout = QVBoxLayout(export_box)
 
-        self.chk_export_project = QCheckBox("Xuất kèm file dự án (.wtcp) khi crop")
+        self.chk_export_project = QCheckBox(tr("export_project_enable"))
         self.chk_export_project.setChecked(self._settings["export_project_file_enabled"])
         export_layout.addWidget(self.chk_export_project)
 
-        export_hint = QLabel(
-            "Khi bật, mỗi lần crop sẽ tự lưu thêm 1 bản file dự án (.wtcp) vào "
-            "thư mục gốc bạn chọn, để sau này mở lại chỉnh sửa nếu cần."
-        )
+        export_hint = QLabel(tr("export_project_hint"))
         export_hint.setObjectName("settings_hint")
         export_hint.setWordWrap(True)
         export_layout.addWidget(export_hint)
@@ -316,16 +316,16 @@ class SettingsDialog(QDialog):
         layout.addWidget(export_box)
 
         # ── Tự động lưu dự án ────────────────────────────────────────────
-        autosave_box = QGroupBox("Tự động lưu dự án")
+        autosave_box = QGroupBox(tr("autosave_group"))
         autosave_layout = QVBoxLayout(autosave_box)
 
-        self.chk_autosave = QCheckBox("Bật tự động lưu")
+        self.chk_autosave = QCheckBox(tr("autosave_enable"))
         self.chk_autosave.setChecked(self._settings["autosave_enabled"])
         self.chk_autosave.toggled.connect(self._update_autosave_enabled_state)
         autosave_layout.addWidget(self.chk_autosave)
 
         row_interval = QHBoxLayout()
-        row_interval.addWidget(QLabel("Lưu mỗi (phút):"))
+        row_interval.addWidget(QLabel(tr("autosave_interval")))
         self.spin_autosave = QSpinBox()
         self.spin_autosave.setMinimum(1)
         self.spin_autosave.setMaximum(180)
@@ -334,10 +334,8 @@ class SettingsDialog(QDialog):
         autosave_layout.addLayout(row_interval)
 
         row_reset = QHBoxLayout()
-        self.btn_reset_autosave = QPushButton("Reset thời gian lưu")
-        self.btn_reset_autosave.setToolTip(
-            "Khởi động lại đếm giờ tự động lưu ngay từ bây giờ, không cần đợi hết chu kỳ"
-        )
+        self.btn_reset_autosave = QPushButton(tr("autosave_reset"))
+        self.btn_reset_autosave.setToolTip(tr("autosave_reset_tooltip"))
         self.btn_reset_autosave.clicked.connect(self._handle_reset_autosave)
         row_reset.addWidget(self.btn_reset_autosave)
         self.lbl_reset_status = QLabel("")
@@ -346,7 +344,7 @@ class SettingsDialog(QDialog):
         row_reset.addStretch()
         autosave_layout.addLayout(row_reset)
 
-        autosave_hint = QLabel("Chỉ tự động lưu khi dự án đã được lưu ít nhất 1 lần (đã có đường dẫn file).")
+        autosave_hint = QLabel(tr("autosave_hint"))
         autosave_hint.setObjectName("settings_hint")
         autosave_hint.setWordWrap(True)
         autosave_layout.addWidget(autosave_hint)
@@ -357,9 +355,9 @@ class SettingsDialog(QDialog):
         self._update_autosave_enabled_state(self.chk_autosave.isChecked())
 
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton("Lưu")
+        btn_ok = QPushButton(tr("btn_save"))
         btn_ok.clicked.connect(self.accept)
-        btn_cancel = QPushButton("Hủy")
+        btn_cancel = QPushButton(tr("btn_cancel"))
         btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch()
         btn_layout.addWidget(btn_cancel)
@@ -378,10 +376,10 @@ class SettingsDialog(QDialog):
         did_reset = self._on_reset_autosave() if self._on_reset_autosave else False
         if did_reset:
             self.lbl_reset_status.setText(
-                f"✓ Đã reset lúc {QTime.currentTime().toString('HH:mm:ss')}"
+                tr("autosave_reset_success", time=QTime.currentTime().toString('HH:mm:ss'))
             )
         else:
-            self.lbl_reset_status.setText("Tự động lưu đang tắt — bật lên rồi bấm Lưu trước")
+            self.lbl_reset_status.setText(tr("autosave_reset_disabled"))
 
     def _refresh_color_btn(self):
         self.btn_color.setStyleSheet(
@@ -390,7 +388,7 @@ class SettingsDialog(QDialog):
         )
 
     def _pick_color(self):
-        color = QColorDialog.getColor(self._current_color, self, "Chọn màu chữ overlay")
+        color = QColorDialog.getColor(self._current_color, self, tr("color_picker_title"))
         if color.isValid():
             self._current_color = color
             self._refresh_color_btn()

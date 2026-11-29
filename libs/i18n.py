@@ -4,17 +4,18 @@ Loads translations from separate language files in the lang/ directory.
 Supports individual language files (en.json, vi.json, etc.)
 """
 
+import inspect
 import json
 import os
-import inspect
 import re
+from pathlib import Path
 
-from libs.app_paths import resource_path
+# from libs.app_paths import resource_path
 
-_LANG = "en"             # default language
-_STRINGS: dict = {}      # cache for loaded language strings
-_LANG_CACHE: dict = {}   # cache for all loaded languages
-_DEBUG_LANG = False      # flag to show actual keys instead of translations
+_LANG = "en"  # default language
+_STRINGS: dict = {}  # cache for loaded language strings
+_LANG_CACHE: dict = {}  # cache for all loaded languages
+_DEBUG_LANG = False  # flag to show actual keys instead of translations
 
 # Show warnings for missing/unused translation keys.
 _WARN_I18N = True
@@ -23,6 +24,10 @@ _WARN_I18N = True
 def _lang_dir() -> str:
     """Return the language directory."""
     return str(resource_path("lang"))
+
+
+def resource_path(*parts):
+    return Path(__file__).resolve().parent.parent.joinpath(*parts)
 
 
 def _load_language(lang: str) -> dict:
@@ -34,10 +39,7 @@ def _load_language(lang: str) -> dict:
 
     if not os.path.exists(lang_file):
         if _WARN_I18N:
-            print(
-                f"[warning] missing language file: "
-                f"{lang_file}"
-            )
+            print(f"[warning] missing language file: {lang_file}")
         _LANG_CACHE[lang] = {}
         return {}
 
@@ -46,10 +48,7 @@ def _load_language(lang: str) -> dict:
             strings = json.load(f)
     except (OSError, json.JSONDecodeError) as exc:
         if _WARN_I18N:
-            print(
-                f"[warning] failed to load language file "
-                f"{lang_file}: {exc}"
-            )
+            print(f"[warning] failed to load language file {lang_file}: {exc}")
         _LANG_CACHE[lang] = {}
         return {}
 
@@ -87,10 +86,7 @@ def _warn_missing_key(lang: str, key: str):
     """Warn when a translation key is missing."""
     location = _get_call_location()
 
-    print(
-        f"[warning] missing key at {location}: "
-        f"language={lang}, key={key!r}"
-    )
+    print(f"[warning] missing key at {location}: language={lang}, key={key!r}")
 
 
 def _warn_unused_keys():
@@ -172,11 +168,7 @@ def check_languages():
             )
 
         for key in extra_keys:
-            print(
-                f"[warning] unused tag: "
-                f"{lang.upper()}: {key} "
-                f"(not defined in EN)"
-            )
+            print(f"[warning] unused tag: {lang.upper()}: {key} (not defined in EN)")
 
 
 def _load():
@@ -187,8 +179,8 @@ def _load():
 
 def normalize_language(lang: str) -> str:
     """Accept locale forms and the common JP alias for Japanese (ja)."""
-    code = lang.strip().lower().replace('-', '_').split('_')[0]
-    return 'ja' if code == 'jp' else code
+    code = lang.strip().lower().replace("-", "_").split("_")[0]
+    return "ja" if code == "jp" else code
 
 
 def set_language(lang: str):
@@ -252,8 +244,7 @@ def tr(key: str, **kwargs) -> str:
         if _WARN_I18N:
             location = _get_call_location()
             print(
-                f"[warning] missing key at {location}: "
-                f"key={key!r} is missing from EN"
+                f"[warning] missing key at {location}: key={key!r} is missing from EN"
             )
 
         text = key
@@ -265,10 +256,7 @@ def tr(key: str, **kwargs) -> str:
         except (KeyError, IndexError, ValueError):
             if _WARN_I18N:
                 location = _get_call_location()
-                print(
-                    f"[warning] invalid format tags at "
-                    f"{location}: key={key!r}"
-                )
+                print(f"[warning] invalid format tags at {location}: key={key!r}")
 
     return text
 
