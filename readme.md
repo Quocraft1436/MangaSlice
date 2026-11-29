@@ -1,7 +1,7 @@
 # MangaSlice (Webtoon Cropper)
 
 <p align="center">
-  <img src="examples/preview.jpg" alt="MangaSlice Application Preview" width="100%">
+  <img src="exmaples/preview.jpg" alt="MangaSlice Application Preview" width="100%">
 </p>
 
 **MangaSlice** is a desktop application for webtoon, manhwa, and manga content creators and translators. It simplifies manually selecting multiple crop areas across long webtoon strips, organizing those crops into custom groups, and batch-exporting them into structured folders.
