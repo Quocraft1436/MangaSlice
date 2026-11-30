@@ -146,11 +146,15 @@
   "status_autosaved_at": "Đã tự động lưu dự án lúc {time}",
   "status_key_switch_group": "Phím [{combo}] → {group} ({current}/{total})",
   "tooltip_open_project": "Mở lại một dự án (.wtcp) đã lưu trước đó",
-"tooltip_save_project": "Lưu toàn bộ trạng thái làm việc (trang, nhóm, vùng crop, zoom, giao diện...) vào file .wtcp",
-"tooltip_add_folder": "Thêm cả một thư mục (đệ quy) - phù hợp cho hàng nghìn ảnh",
-"tooltip_shortcuts": "Cấu hình phím tắt chọn nhanh nhóm từ bàn phím",
-"tooltip_settings": "Cài đặt overlay gợi ý phím tắt nhóm trên canvas",
-"tooltip_add_group": "Thêm nhóm mới",
-"tooltip_remove_group": "Xóa nhóm đang chọn",
-"tooltip_rename_group": "Đổi tên nhóm"
+  "tooltip_save_project": "Lưu toàn bộ trạng thái làm việc (trang, nhóm, vùng crop, zoom, giao diện...) vào file .wtcp",
+  "tooltip_add_folder": "Thêm cả một thư mục (đệ quy) - phù hợp cho hàng nghìn ảnh",
+  "tooltip_shortcuts": "Cấu hình phím tắt chọn nhanh nhóm từ bàn phím",
+  "tooltip_settings": "Cài đặt overlay gợi ý phím tắt nhóm trên canvas",
+  "tooltip_add_group": "Thêm nhóm mới",
+  "tooltip_remove_group": "Xóa nhóm đang chọn",
+  "tooltip_rename_group": "Đổi tên nhóm",
+  "btn_about": "Giới thiệu",
+  "version": "Phiên bản",
+  "author": "Tác giả",
+  "license": "Giấy phép"
 }

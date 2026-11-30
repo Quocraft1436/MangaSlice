@@ -16,6 +16,7 @@ from PySide6.QtCore import (
     QTime,
     QTimer,
     Signal,
+    QCoreApplication,
 )
 from PySide6.QtGui import (
     QAction,
@@ -58,6 +59,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QWidgetAction,
+    QApplication,
 )
 
 from GroupPreviewPanel import GroupPreviewPanel
@@ -79,7 +81,7 @@ from CanvasWidget import CanvasWidget
 from PageListWidget import PageListWidget
 from settings import SettingsDialog, _read_theme, load_settings, save_settings
 
-# ── Các thành phần dùng chung + 2 module đã tách riêng ──────────────────────
+# ── Các thành phần dùng chung ──────────────────────
 from webtoon_common import (
     LAYOUT_REFRESH_EVERY,
     PAGE_CACHE_SIZE,
@@ -96,14 +98,13 @@ from webtoon_common import (
     key_event_to_combo_string,
 )
 
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Main window
 # ─────────────────────────────────────────────────────────────────────────────
 class WebtoonCropper(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Webtoon Cropper")
+        self.setWindowTitle(app.applicationName())
         self.setMinimumSize(950, 700)
         self.resize(1200, 800)
 
@@ -851,7 +852,7 @@ class WebtoonCropper(QMainWindow):
             return False
 
         self.session_path = path
-        self.setWindowTitle(f"Webtoon Cropper Pro — {Path(path).stem}")
+        self.setWindowTitle(f"{app.applicationName()} — {Path(path).stem}")
         return True
 
     def _save_session(self):
@@ -912,7 +913,7 @@ class WebtoonCropper(QMainWindow):
                 pass
 
         self.session_path = path
-        self.setWindowTitle(f"Webtoon Cropper Pro — {Path(path).stem}")
+        self.setWindowTitle(f"{app.applicationName()} — {Path(path).stem}")
 
         pages = data.get("pages") or []
         if not pages:
@@ -1529,6 +1530,8 @@ class WebtoonCropper(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setApplicationName("Webtoon Cropper")
+    app.setApplicationVersion("1.0")
     app.setStyle("Fusion")
     win = WebtoonCropper()
     win.show()

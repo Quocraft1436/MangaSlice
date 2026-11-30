@@ -146,11 +146,15 @@
   "status_autosaved_at": "Auto-saved project at {time}",
   "status_key_switch_group": "Key [{combo}] → {group} ({current}/{total})",
   "tooltip_open_project": "Open a previously saved project (.wtcp)",
-"tooltip_save_project": "Save entire workspace state to .wtcp file",
-"tooltip_add_folder": "Add an entire folder recursively - suitable for thousands of images",
-"tooltip_shortcuts": "Configure keyboard shortcuts to quickly select groups",
-"tooltip_settings": "Configure shortcut overlay hints on canvas",
-"tooltip_add_group": "Add a new group",
-"tooltip_remove_group": "Delete currently selected group",
-"tooltip_rename_group": "Rename group"
+  "tooltip_save_project": "Save entire workspace state to .wtcp file",
+  "tooltip_add_folder": "Add an entire folder recursively - suitable for thousands of images",
+  "tooltip_shortcuts": "Configure keyboard shortcuts to quickly select groups",
+  "tooltip_settings": "Configure shortcut overlay hints on canvas",
+  "tooltip_add_group": "Add a new group",
+  "tooltip_remove_group": "Delete currently selected group",
+  "tooltip_rename_group": "Rename group",
+  "btn_about": "About",
+  "version": "Version",
+  "author": "Author",
+  "license": "License"
 }

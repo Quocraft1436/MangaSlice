@@ -1,5 +1,8 @@
 # MangaSlice (Webtoon Cropper)
 
+> [!WARNING]
+> **Vibecoding Disclaimer:** This project was developed entirely using **Vibecoding** (leveraging AI assistants such as Gemini, Claude, and ChatGPT to generate source code, refactor code, and develop features).
+
 <p align="center">
   <img src="exmaples/preview.png" alt="MangaSlice Application Preview" width="100%">
 </p>

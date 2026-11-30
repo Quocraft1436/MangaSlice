@@ -8,10 +8,10 @@ lưu bền (persist) qua QSettings nên sẽ được nhớ lại giữa các l�
 ─────────────────────────────────────────────────────────────────────────────
 """
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QMessageBox,
     QComboBox, QSlider, QSpinBox, QPushButton, QColorDialog, QGroupBox
 )
-from PySide6.QtCore import Qt, QSettings, QTime
+from PySide6.QtCore import Qt, QSettings, QTime, QCoreApplication
 from PySide6.QtGui import QColor
 import json
 from pathlib import Path
@@ -355,6 +355,9 @@ class SettingsDialog(QDialog):
         self._update_autosave_enabled_state(self.chk_autosave.isChecked())
 
         btn_layout = QHBoxLayout()
+        btn_about = QPushButton(tr("btn_about"))
+        btn_about.clicked.connect(self._show_about_dialog)
+        btn_layout.addWidget(btn_about)
         btn_ok = QPushButton(tr("btn_save"))
         btn_ok.clicked.connect(self.accept)
         btn_cancel = QPushButton(tr("btn_cancel"))
@@ -406,3 +409,18 @@ class SettingsDialog(QDialog):
             "autosave_enabled": self.chk_autosave.isChecked(),
             "autosave_interval_minutes": self.spin_autosave.value(),
         }
+
+    def _show_about_dialog(self):
+        app_name = QCoreApplication.applicationName() or "MangaSlice"
+        version = QCoreApplication.applicationVersion() or "1.0"
+        url = "https://github.com/Quocraft1436/MangaSlice"
+
+        about_text = f"""
+        <h3>{app_name}</h3>
+        <p><b>{tr("version")}:</b> {version}</p>
+        <p><b>{tr("author")}:</b> Quocraft1436</p>
+        <p><b>{tr("license")}:</b> MIT</p>
+        <p><b>GitHub:</b> <a href="{url}">{url}</a></p>
+        """
+
+        QMessageBox.about(self, f"{tr('btn_about')} {app_name}", about_text)
