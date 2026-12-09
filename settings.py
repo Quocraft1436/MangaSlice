@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QSettings, QTime, QCoreApplication
 from PySide6.QtGui import QColor
 import json
 from pathlib import Path
-from libs.i18n import tr
+from libs.i18n import coerce_language, get_languages, tr
 
 def _read_theme(theme_name: str) -> dict:
     """Load theme colors from themes/<name>.json, with a safe dark fallback."""
@@ -75,8 +75,7 @@ def load_settings() -> dict:
     result["language"] = s.value("language", "vi", type=str)
     result["theme"] = s.value("theme", "dark", type=str)
     s.endGroup()
-    if result["language"] not in {"vi", "en", "cz"}:
-        result["language"] = "en"
+    result["language"] = coerce_language(result["language"])
     theme_folder = Path(__file__).resolve().parent / "themes"
     valid_themes = {p.stem for p in theme_folder.glob("*.json")}
     if result["theme"] not in valid_themes:
@@ -167,8 +166,8 @@ class SettingsDialog(QDialog):
         row_language = QHBoxLayout()
         row_language.addWidget(QLabel(tr("language_label")))
         self.combo_language = QComboBox()
-        for code, label_key in (("vi", "lang_vi"), ("en", "lang_en")):
-            self.combo_language.addItem(tr(label_key), code)
+        for code, name in get_languages():
+            self.combo_language.addItem(name, code)
         idx = self.combo_language.findData(self._settings.get("language", "vi"))
         self.combo_language.setCurrentIndex(max(0, idx))
         row_language.addWidget(self.combo_language, 1)
@@ -398,7 +397,8 @@ class SettingsDialog(QDialog):
 
     def get_settings(self) -> dict:
         return {
-            "language": self.combo_language.currentData(),
+            "language": self.combo_language.currentData()
+            or self._settings.get("language", "vi"),
             "theme": self.combo_theme.currentData(),
             "overlay_enabled": self.chk_enabled.isChecked(),
             "overlay_corner": self.combo_corner.currentData(),
